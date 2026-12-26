@@ -511,3 +511,86 @@
 #taian-autofill-root .ta-file-input {
   display: none;
 }
+
+#taian-autofill-root .ta-photo-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  margin-bottom: 6px;
+}
+
+#taian-autofill-root .ta-photo-slot {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 5px;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+#taian-autofill-root .ta-photo-slot-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: #334155;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#taian-autofill-root .ta-photo-thumb {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 5px;
+  background: #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: #94a3b8;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+#taian-autofill-root .ta-photo-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+#taian-autofill-root .ta-photo-actions {
+  display: flex;
+  gap: 4px;
+}
+
+#taian-autofill-root .ta-photo-actions .ta-btn {
+  flex: 1;
+  padding: 2px 4px;
+  font-size: 10px;
+  text-align: center;
+}
+
+#taian-autofill-root .ta-photo-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483500;
+  background: rgba(15, 23, 42, 0.86);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  pointer-events: auto;
+}
+
+#taian-autofill-root .ta-photo-lightbox.show {
+  display: flex;
+}
+
+#taian-autofill-root .ta-photo-lightbox img {
+  max-width: 92vw;
+  max-height: 88vh;
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}

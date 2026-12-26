@@ -664,11 +664,21 @@
         : formatMissingFloors(item.missingFloors || '');
       const throughDoors = formatThroughDoors(item.throughDoors || '');
 
-      // 从记录内联 safetyManager 补充到 unitMeta（如果存在）
-      if (projectName && item.safetyManager) {
+      const devicePhoto = typeof item.devicePhoto === 'string' && item.devicePhoto.startsWith('data:image/')
+        ? item.devicePhoto
+        : '';
+      const inlineInspectorPhoto = typeof item.inspectorPhoto === 'string' && item.inspectorPhoto.startsWith('data:image/')
+        ? item.inspectorPhoto
+        : '';
+
+      // 从记录内联 safetyManager / inspectorPhoto 补充到 unitMeta（如果存在）
+      if (projectName && (item.safetyManager || inlineInspectorPhoto)) {
         if (!unitMeta[projectName]) unitMeta[projectName] = {};
-        if (!unitMeta[projectName].safetyManager) {
+        if (item.safetyManager && !unitMeta[projectName].safetyManager) {
           unitMeta[projectName].safetyManager = String(item.safetyManager).trim();
+        }
+        if (inlineInspectorPhoto && !unitMeta[projectName].inspectorPhoto) {
+          unitMeta[projectName].inspectorPhoto = inlineInspectorPhoto;
         }
       }
 
@@ -683,6 +693,7 @@
         floorEnd,
         missingFloors,
         throughDoors,
+        devicePhoto,
         switches,
         overrides,
         savedAt: item.savedAt || ''

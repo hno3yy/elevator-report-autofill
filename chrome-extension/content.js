@@ -31,7 +31,8 @@
       inspectionDate: Rules.formatDateIso(new Date()),
       syncAllDates: true,
       fillDashForEmpty: true,
-      forceRemarkDash: false
+      forceRemarkDash: false,
+      autoUploadPhotos: true
     },
     appendix: Object.assign({}, Rules.DEFAULT_APPENDIX_SETTINGS),
     floorConfig: {
@@ -39,6 +40,11 @@
       floorEnd: '',
       missingFloors: '',
       throughDoors: ''
+    },
+    photos: {
+      devicePhoto: '',
+      inspectorPhoto: '',
+      parentTask: null
     },
     companyProfiles: {},
     importedRecords: [],
@@ -285,15 +291,18 @@
       if (!name || !meta || typeof meta !== 'object') return;
       const mgr = String(meta.safetyManager || '').trim();
       const credit = String(meta.creditCode || '').trim();
-      if (!mgr && !credit) return;
+      const inspectorPhoto = typeof meta.inspectorPhoto === 'string' && meta.inspectorPhoto.startsWith('data:image/')
+        ? meta.inspectorPhoto
+        : '';
+      if (!mgr && !credit && !inspectorPhoto) return;
 
-      // 如果已有与当前简称匹配的精确单位名，优先合并进去
       const existingHit = findCompanyProfileEntry(name);
       const targetKey = existingHit && existingHit.exact ? existingHit.key : name;
       const prev = state.companyProfiles[targetKey] || {};
       state.companyProfiles[targetKey] = {
         creditCode: prev.creditCode || credit || '',
         safetyManager: mgr || prev.safetyManager || '',
+        inspectorPhoto: inspectorPhoto || prev.inspectorPhoto || '',
         updatedAt: new Date().toISOString()
       };
       mergedCount += 1;
@@ -322,6 +331,7 @@
     state.companyProfiles[key] = {
       creditCode: nextCredit,
       safetyManager: nextManager,
+      inspectorPhoto: existing.inspectorPhoto || '',
       updatedAt: new Date().toISOString()
     };
     await storageSet({ [STORAGE_KEYS.COMPANY_PROFILES]: state.companyProfiles });
@@ -623,6 +633,199 @@
     }
   }
 
+  // ---------------- 现场照片压缩 / 上传 / 下载 ----------------
+  function dataUrlToBlob(dataUrl) {
+    const parts = String(dataUrl || '').split(',');
+    if (parts.length < 2) throw new Error('无效图片数据');
+    const mimeMatch = parts[0].match(/data:([^;]+);/);
+    const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+    const bstr = atob(parts[1]);
+    const u8 = new Uint8Array(bstr.length);
+    for (let i = 0; i < bstr.length; i++) u8[i] = bstr.charCodeAt(i);
+    return new Blob([u8], { type: mime });
+  }
+
+  function compressImageFile(file, maxSide = 1280, quality = 0.78) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('读取图片失败'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('解码图片失败'));
+        img.onload = () => {
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (Math.max(w, h) > maxSide) {
+            const scale = maxSide / Math.max(w, h);
+            w = Math.round(w * scale);
+            h = Math.round(h * scale);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function saveCompanyInspectorPhoto(companyName, dataUrl) {
+    const key = String(companyName || '').trim();
+    if (!key) return false;
+    const hit = findCompanyProfileEntry(key);
+    const targetKey = hit && hit.exact ? hit.key : key;
+    const prev = state.companyProfiles[targetKey] || {};
+    state.companyProfiles[targetKey] = {
+      creditCode: prev.creditCode || '',
+      safetyManager: prev.safetyManager || '',
+      inspectorPhoto: dataUrl || '',
+      updatedAt: new Date().toISOString()
+    };
+    await storageSet({ [STORAGE_KEYS.COMPANY_PROFILES]: state.companyProfiles });
+    renderCompanySection();
+    return true;
+  }
+
+  function syncInspectorPhotoFromCompany() {
+    const profile = getCompanyProfile(state.pageInfo.companyName);
+    state.photos.inspectorPhoto = (profile && profile.inspectorPhoto) || '';
+  }
+
+  async function refreshParentTaskContext() {
+    const res = await callPageBridge('getParentTaskContext', {}, 800);
+    if (res && res.ok && res.detail && res.detail.declareSeListId) {
+      state.photos.parentTask = res.detail;
+    } else {
+      state.photos.parentTask = null;
+    }
+    renderPhotoSection();
+    return state.photos.parentTask;
+  }
+
+  async function uploadSingleSitePhoto(declareSeListId, dataUrl, filename) {
+    const token = (document.getElementById('hd__token__') || {}).value || '';
+    const appHost = (document.getElementById('hd_app_host_') || {}).value || '';
+    const ctxPath = (document.getElementById('hd__contextPath__') || {}).value || '';
+    const v = (document.getElementById('hd__v__') || {}).value || 'null';
+    const seiDb = (document.getElementById('hd__seiDb__') || {}).value || 'null';
+
+    const url = `${appHost || ctxPath}/declare/declareVideoFile/uploadImg`;
+    const blob = dataUrlToBlob(dataUrl);
+    const fd = new FormData();
+    fd.append('file', blob, filename);
+    fd.append('declareSeListId', declareSeListId);
+
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'X-Access-Token': token,
+        '_v_': v,
+        'X-TO-SEI-DB': seiDb
+      },
+      body: fd
+    });
+    if (!resp.ok) {
+      return { ok: false, message: `HTTP ${resp.status}` };
+    }
+    const data = await resp.json();
+    if (data && data.success) {
+      return { ok: true, message: data.message || '上传成功' };
+    }
+    return { ok: false, message: (data && data.message) || '服务端拒绝上传' };
+  }
+
+  async function uploadPhotosToPlatform({ force = false } = {}) {
+    const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+    const items = [];
+    const ts = Date.now();
+    if (state.photos.devicePhoto) {
+      items.push({ label: '设备唯一性照', dataUrl: state.photos.devicePhoto, filename: `device_unique_${ts}.jpg` });
+    }
+    if (state.photos.inspectorPhoto) {
+      items.push({ label: '检验人员合照', dataUrl: state.photos.inspectorPhoto, filename: `inspectors_${ts}.jpg` });
+    }
+    if (items.length === 0) {
+      return { status: 'empty', message: '未就绪任何照片' };
+    }
+    if (!isHttp) {
+      return { status: 'local', message: `离线预览模式：已就绪 ${items.length} 张照片（线上自动上传）` };
+    }
+    const token = (document.getElementById('hd__token__') || {}).value || '';
+    if (!token) {
+      return { status: 'error', message: '缺少登录 token，无法上传照片' };
+    }
+
+    const ctx = await refreshParentTaskContext();
+    if (!ctx || !ctx.declareSeListId) {
+      return { status: 'error', message: '未识别到外层 taskId(declareSeListId)，请使用“下载照片”或从外层批量上传' };
+    }
+
+    if (!force && ctx.existingCount > 0) {
+      return { status: 'skipped', message: `当前报告已有 ${ctx.existingCount} 张照片，已跳过自动上传（防重复；如需补传请点“单独上传照片”）` };
+    }
+
+    const results = [];
+    let okCount = 0;
+    for (const item of items) {
+      try {
+        const r = await uploadSingleSitePhoto(ctx.declareSeListId, item.dataUrl, item.filename);
+        if (r.ok) {
+          okCount += 1;
+          results.push(`${item.label}✓`);
+        } else {
+          results.push(`${item.label}✗(${r.message})`);
+        }
+      } catch (err) {
+        results.push(`${item.label}✗(${err.message || err})`);
+      }
+    }
+
+    if (okCount > 0) {
+      await callPageBridge('refreshParentImages', {}, 1000);
+      setTimeout(() => refreshParentTaskContext(), 800);
+    }
+
+    return {
+      status: okCount === items.length ? 'ok' : (okCount > 0 ? 'partial' : 'error'),
+      message: `照片上传(${okCount}/${items.length})：${results.join('、')}`
+    };
+  }
+
+  function renderPhotoSection() {
+    const badge = root.querySelector('#ta-photo-badge');
+    const ctx = state.photos.parentTask;
+    if (ctx && ctx.declareSeListId) {
+      badge.className = ctx.existingCount > 0 ? 'ta-badge ta-badge-blue' : 'ta-badge ta-badge-green';
+      badge.textContent = `平台已有 ${ctx.existingCount} 张`;
+    } else {
+      badge.className = 'ta-badge ta-badge-gray';
+      badge.textContent = '未连任务ID';
+    }
+
+    const devThumb = root.querySelector('#ta-thumb-device');
+    if (state.photos.devicePhoto) {
+      devThumb.innerHTML = `<img src="${state.photos.devicePhoto}" alt="设备唯一性照" />`;
+    } else {
+      devThumb.textContent = '暂无设备照';
+    }
+
+    const insThumb = root.querySelector('#ta-thumb-inspector');
+    if (state.photos.inspectorPhoto) {
+      insThumb.innerHTML = `<img src="${state.photos.inspectorPhoto}" alt="检验人员合照" />`;
+    } else {
+      insThumb.textContent = '暂无检验员照';
+    }
+
+    const autoCk = root.querySelector('#ta-opt-auto-upload-photos');
+    if (autoCk) autoCk.checked = state.defaults.autoUploadPhotos !== false;
+  }
+
   // ---------------- 主填充流程 ----------------
   async function runFillAll() {
     const btn = root.querySelector('#ta-btn-fill-all');
@@ -703,6 +906,11 @@
       const companyRes = applyCompanyProfileIfEmpty(false);
       const appRes = await fillAppendixTables();
 
+      let photoRes = null;
+      if (state.defaults.autoUploadPhotos !== false && (state.photos.devicePhoto || state.photos.inspectorPhoto)) {
+        photoRes = await uploadPhotosToPlatform({ force: false });
+      }
+
       const firstF = appRes.floorList[0];
       const lastF = appRes.floorList[appRes.floorList.length - 1];
       const lines = [
@@ -718,6 +926,9 @@
       }
       lines.push(`附表一：已抽取 ${appRes.sampledFloors.join(', ')}（共 ${appRes.rows1.length} 行）`);
       lines.push(`附表二：已生成 ${firstF}~${lastF} 共 ${appRes.totalFloors} 门/层啮合深度`);
+      if (photoRes && photoRes.message) {
+        lines.push(photoRes.message);
+      }
 
       const isLocal = appRes.sync1.reason === 'local_file' && appRes.sync2.reason === 'local_file';
       if (appRes.sync1.ok && appRes.sync2.ok) {
@@ -749,7 +960,7 @@
     <div class="ta-panel">
       <div class="ta-header">
         <div>
-          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.1</span></div>
+          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.2</span></div>
           <div class="ta-subtitle" id="ta-hdr-device">读取设备信息中...</div>
         </div>
         <button type="button" class="ta-icon-btn" id="ta-collapse-btn">收起</button>
@@ -792,7 +1003,43 @@
           <div class="ta-field" id="ta-record-select-wrap" style="display:none;">
             <select class="ta-select" id="ta-record-select"></select>
           </div>
-          <div class="ta-tip" id="ta-import-tip">支持手机端「电梯定检清单」导出的 v2 JSON，自动导入安全员并按单位+梯号/编号匹配。</div>
+          <div class="ta-tip" id="ta-import-tip">支持手机端「电梯定检清单」导出的 v2 JSON，自动导入安全员、现场照片并按单位+梯号/编号匹配。</div>
+        </div>
+
+        <!-- 现场照片上传 -->
+        <div class="ta-card">
+          <div class="ta-card-title">
+            <span>现场照片上传 (jc-video)</span>
+            <span id="ta-photo-badge" class="ta-badge ta-badge-gray">检测中</span>
+          </div>
+          <input type="file" accept="image/*" class="ta-file-input" id="ta-file-photo-device">
+          <input type="file" accept="image/*" class="ta-file-input" id="ta-file-photo-inspector">
+          <div class="ta-photo-grid">
+            <div class="ta-photo-slot">
+              <div class="ta-photo-slot-label">设备唯一性编号照</div>
+              <div class="ta-photo-thumb" id="ta-thumb-device" title="点击放大查看">暂无设备照</div>
+              <div class="ta-photo-actions">
+                <button type="button" class="ta-btn" id="ta-btn-pick-device">选图</button>
+                <button type="button" class="ta-btn ta-btn-danger" id="ta-btn-clear-device">清</button>
+              </div>
+            </div>
+            <div class="ta-photo-slot">
+              <div class="ta-photo-slot-label">检验人员合照(共用)</div>
+              <div class="ta-photo-thumb" id="ta-thumb-inspector" title="点击放大查看">暂无检验员照</div>
+              <div class="ta-photo-actions">
+                <button type="button" class="ta-btn" id="ta-btn-pick-inspector">选图</button>
+                <button type="button" class="ta-btn ta-btn-danger" id="ta-btn-clear-inspector">清</button>
+              </div>
+            </div>
+          </div>
+          <div class="ta-switch-item">
+            <label for="ta-opt-auto-upload-photos">一键填充时自动上传（仅平台0张时）</label>
+            <label class="ta-toggle"><input type="checkbox" id="ta-opt-auto-upload-photos"><span class="ta-slider"></span></label>
+          </div>
+          <div class="ta-btn-grid">
+            <button type="button" class="ta-btn ta-btn-primary" id="ta-btn-upload-photos">单独上传照片</button>
+            <button type="button" class="ta-btn" id="ta-btn-dl-photos">下载照片到本地</button>
+          </div>
         </div>
 
         <!-- 开关面板 -->
@@ -1013,6 +1260,9 @@
         <div class="ta-status" id="ta-status"></div>
         <button type="button" class="ta-main-btn" id="ta-btn-fill-all">一键填充全部（不自动保存）</button>
       </div>
+    </div>
+    <div class="ta-photo-lightbox" id="ta-photo-lightbox">
+      <img id="ta-lightbox-img" src="" alt="预览" />
     </div>
   `;
 
@@ -1309,8 +1559,11 @@
       state.floorConfig.missingFloors = '';
     }
     state.floorConfig.throughDoors = String(rec.throughDoors || '');
+    state.photos.devicePhoto = rec.devicePhoto || '';
+    syncInspectorPhotoFromCompany();
 
     renderSwitches();
+    renderPhotoSection();
   }
 
   function runAutoMatch(silentIfNone = true) {
@@ -1390,6 +1643,8 @@
           const merged = await mergeImportedUnitMeta(payload.unitMeta);
           applyPagePrediction();
           const autoComp = applyCompanyProfileIfEmpty(false);
+          syncInspectorPhotoFromCompany();
+          renderPhotoSection();
           runAutoMatch(false);
           if (merged > 0 || autoComp.filled.length > 0) {
             const extra = [];
@@ -1477,6 +1732,7 @@
       state.defaults.syncAllDates = root.querySelector('#ta-opt-sync-dates').checked;
       state.defaults.fillDashForEmpty = root.querySelector('#ta-opt-dash-empty').checked;
       state.defaults.forceRemarkDash = root.querySelector('#ta-opt-force-remark').checked;
+      state.defaults.autoUploadPhotos = root.querySelector('#ta-opt-auto-upload-photos').checked;
       updateNextDatePreview();
       storageSet({ [STORAGE_KEYS.DEFAULTS]: state.defaults });
     };
@@ -1484,8 +1740,102 @@
       root.querySelector(sel).addEventListener('input', saveDefaults);
       root.querySelector(sel).addEventListener('change', saveDefaults);
     });
-    ['#ta-opt-sync-dates', '#ta-opt-dash-empty', '#ta-opt-force-remark'].forEach((sel) => {
-      root.querySelector(sel).addEventListener('change', saveDefaults);
+    ['#ta-opt-sync-dates', '#ta-opt-dash-empty', '#ta-opt-force-remark', '#ta-opt-auto-upload-photos'].forEach((sel) => {
+      root.querySelector(sel).addEventListener('change', () => {
+        state.defaults.autoUploadPhotos = root.querySelector('#ta-opt-auto-upload-photos').checked;
+        saveDefaults();
+      });
+    });
+
+    // 现场照片交互
+    const lightbox = root.querySelector('#ta-photo-lightbox');
+    const lightboxImg = root.querySelector('#ta-lightbox-img');
+    lightbox.addEventListener('click', () => lightbox.classList.remove('show'));
+    root.querySelector('#ta-thumb-device').addEventListener('click', () => {
+      if (!state.photos.devicePhoto) return;
+      lightboxImg.src = state.photos.devicePhoto;
+      lightbox.classList.add('show');
+    });
+    root.querySelector('#ta-thumb-inspector').addEventListener('click', () => {
+      if (!state.photos.inspectorPhoto) return;
+      lightboxImg.src = state.photos.inspectorPhoto;
+      lightbox.classList.add('show');
+    });
+
+    const devFileInput = root.querySelector('#ta-file-photo-device');
+    root.querySelector('#ta-btn-pick-device').addEventListener('click', () => devFileInput.click());
+    devFileInput.addEventListener('change', async () => {
+      const f = devFileInput.files && devFileInput.files[0];
+      if (!f) return;
+      try {
+        state.photos.devicePhoto = await compressImageFile(f);
+        renderPhotoSection();
+        showStatus('已载入设备唯一性照片（压缩后就绪）', 'info');
+      } catch (err) {
+        showStatus(`图片处理失败：${err.message || err}`, 'error');
+      } finally {
+        devFileInput.value = '';
+      }
+    });
+    root.querySelector('#ta-btn-clear-device').addEventListener('click', () => {
+      state.photos.devicePhoto = '';
+      renderPhotoSection();
+    });
+
+    const insFileInput = root.querySelector('#ta-file-photo-inspector');
+    root.querySelector('#ta-btn-pick-inspector').addEventListener('click', () => insFileInput.click());
+    insFileInput.addEventListener('change', async () => {
+      const f = insFileInput.files && insFileInput.files[0];
+      if (!f) return;
+      try {
+        const dataUrl = await compressImageFile(f);
+        state.photos.inspectorPhoto = dataUrl;
+        if (state.pageInfo.companyName) {
+          await saveCompanyInspectorPhoto(state.pageInfo.companyName, dataUrl);
+          showStatus('已记住本单位共用检验人员合照', 'success');
+        } else {
+          showStatus('已载入检验人员合照', 'info');
+        }
+        renderPhotoSection();
+      } catch (err) {
+        showStatus(`图片处理失败：${err.message || err}`, 'error');
+      } finally {
+        insFileInput.value = '';
+      }
+    });
+    root.querySelector('#ta-btn-clear-inspector').addEventListener('click', async () => {
+      state.photos.inspectorPhoto = '';
+      if (state.pageInfo.companyName) {
+        await saveCompanyInspectorPhoto(state.pageInfo.companyName, '');
+      }
+      renderPhotoSection();
+    });
+
+    root.querySelector('#ta-btn-upload-photos').addEventListener('click', async () => {
+      const btn = root.querySelector('#ta-btn-upload-photos');
+      btn.disabled = true;
+      try {
+        const res = await uploadPhotosToPlatform({ force: true });
+        showStatus(res.message, res.status === 'ok' ? 'success' : (res.status === 'error' ? 'error' : 'warn'));
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    root.querySelector('#ta-btn-dl-photos').addEventListener('click', () => {
+      const tag = (state.pageInfo.unitNo || state.pageInfo.certNo || 'elevator').replace(/[^\w\u4e00-\u9fa5#-]/g, '_');
+      let count = 0;
+      if (state.photos.devicePhoto) {
+        const b = dataUrlToBlob(state.photos.devicePhoto);
+        downloadBinary(b, `${tag}_唯一性编号.jpg`, 'image/jpeg');
+        count += 1;
+      }
+      if (state.photos.inspectorPhoto) {
+        const b = dataUrlToBlob(state.photos.inspectorPhoto);
+        downloadBinary(b, `${tag}_检验人员.jpg`, 'image/jpeg');
+        count += 1;
+      }
+      showStatus(count > 0 ? `已下载 ${count} 张照片` : '当前没有可下载的照片', count > 0 ? 'success' : 'warn');
     });
     root.querySelector('#ta-btn-fill-inst').addEventListener('click', () => {
       root.querySelector('#ta-def-instrument').value = DEFAULT_INSTRUMENT_PRESET;
@@ -1625,6 +1975,9 @@
     renderDefaultInputs();
     renderCompanySection();
     bindCompanyAutoMemoryListeners();
+    syncInspectorPhotoFromCompany();
+    renderPhotoSection();
+    refreshParentTaskContext();
 
     const autoComp = applyCompanyProfileIfEmpty(false);
     if (autoComp.filled.length > 0) {

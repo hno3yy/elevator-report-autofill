@@ -1,12 +1,27 @@
-# 电梯定期检验原始记录自动化填充工具（v2.1 · TSG T7001-2023）
+# 电梯定期检验原始记录自动化填充工具（v2.2 · TSG T7001-2023 + 现场照片一键上传）
 
 依据《电梯监督检验和定期检验规则》（TSG T7001-2023）及真实已办结报告反推校验设计，包含两套完全独立的组件（**与「特检快记」完全隔离**）：
 
-1. **`chrome-extension/`**：Chrome 浏览器插件（Manifest V3 v2.1.0），用于在泰安特检智慧云平台原始记录编辑页（`http://222.174.5.98:54321/x-report/edit*`）自动填表。
+1. **`chrome-extension/`**：Chrome 浏览器插件（Manifest V3 v2.2.0），用于在泰安特检智慧云平台原始记录编辑页（`http://222.174.5.98:54321/x-report/edit*`）自动填表并一键上传现场照片。
 2. **`docs/` & `mobile_checklist.html`**：手机端离线 PWA「电梯定检清单」（支持 GitHub Pages 在线访问与添加到 iPhone 主屏幕，也可单文件离线直开）。
 
 - **手机端在线地址（GitHub Pages）**：`https://hno3yy.github.io/elevator-report-autofill/`
 - **仓库地址**：`https://github.com/hno3yy/elevator-report-autofill`
+
+---
+
+## 零、v2.2 新增：现场照片（设备唯一性照 + 检验人员合照）
+
+- **手机端拍照与同单位复用**（IndexedDB 离线存储，避开 localStorage 5MB 上限）：
+  - 每个使用单位只需拍/选 **1 张「检验人员合照」**，自动共享给该单位下的全部电梯（导出 JSON 也只存一份，不重复占空间）；
+  - 每台电梯拍/选 **1 张「设备唯一性编号照片」**（控制柜铭牌/登记标志等；点“复制配置新增”时自动清空设备照避免串梯）；
+  - 拍照/相册选图后自动 Canvas 压缩（长边 ≤ 1280px、JPEG 质量 0.78，单张约 120–220 KB）；
+  - 点击「导出填表 JSON」自动打包全部照片下载（弹窗另提供“仅复制纯文本 JSON 不含图”）。
+- **电脑端自动上传平台（`POST /declare/declareVideoFile/uploadImg`）**：
+  - 导入 JSON 后，自动把 `inspectorPhoto` 记入单位缓存供同单位所有电梯复用；
+  - 插件通过 `page_bridge.js` 自动从父窗口 `ReportEditorModal` 读取当前报告的 `declareSeListId`（`taskId`）与已有照片数；
+  - 默认勾选“一键填充时自动上传（仅平台 0 张时）”，防重复上传；也支持“单独上传照片”、临时选图替换及“下载照片到本地”；
+  - 上传成功后自动调用父窗口 `vm.loadImages()` 立即刷新左侧照片预览栏。
 
 ---
 

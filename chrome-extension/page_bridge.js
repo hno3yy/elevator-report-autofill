@@ -3,6 +3,58 @@
   if (window.__TAIAN_AUTOFILL_PAGE_BRIDGE__) return;
   window.__TAIAN_AUTOFILL_PAGE_BRIDGE__ = true;
 
+  function findActiveReportEditorVm() {
+    let parentWin = null;
+    try {
+      parentWin = window.parent;
+      if (!parentWin || parentWin === window || !parentWin.document) return null;
+    } catch {
+      return null;
+    }
+
+    let fallbackVm = null;
+    try {
+      const nodes = parentWin.document.querySelectorAll('*');
+      for (let i = 0; i < nodes.length; i++) {
+        const vm = nodes[i].__vue__;
+        if (!vm || typeof vm !== 'object') continue;
+        // 优先匹配 ReportEditorModal（同时具有 record.taskId 和 loadImages）
+        if (vm.record && vm.record.taskId && typeof vm.loadImages === 'function') {
+          if (vm.visible === true) return vm;
+          if (!fallbackVm) fallbackVm = vm;
+        }
+      }
+      // 兜底：若祖先组件链存在 taskId / declareSeListId
+      if (!fallbackVm) {
+        for (let i = 0; i < nodes.length; i++) {
+          const vm = nodes[i].__vue__;
+          if (!vm || typeof vm !== 'object') continue;
+          if (vm.visible === true && vm.record && (vm.record.taskId || vm.record.declareSeListId)) {
+            fallbackVm = vm;
+            break;
+          }
+        }
+      }
+    } catch {
+      return fallbackVm;
+    }
+    return fallbackVm;
+  }
+
+  function extractParentTaskContext() {
+    const vm = findActiveReportEditorVm();
+    if (!vm) return null;
+    const taskId = String((vm.record && (vm.record.taskId || vm.record.declareSeListId)) || '').trim();
+    if (!taskId) return null;
+    const images = Array.isArray(vm.images) ? vm.images : [];
+    return {
+      declareSeListId: taskId,
+      existingCount: images.length,
+      treeType: String((vm.record && vm.record.treeType) || ''),
+      canRefresh: typeof vm.loadImages === 'function'
+    };
+  }
+
   window.addEventListener('message', function (event) {
     if (event.source !== window) return;
     const msg = event.data;
@@ -15,7 +67,7 @@
           reqId: msg.reqId,
           action: msg.action,
           ok: ok,
-          detail: detail || ''
+          detail: detail !== undefined ? detail : ''
         },
         '*'
       );
@@ -47,11 +99,28 @@
             reply(false, 'onRequiredDataDT not found');
           }
           break;
+        case 'getParentTaskContext': {
+          const ctx = extractParentTaskContext();
+          if (ctx) reply(true, ctx);
+          else reply(false, 'parent ReportEditorModal not found');
+          break;
+        }
+        case 'refreshParentImages': {
+          const vm = findActiveReportEditorVm();
+          if (vm && typeof vm.loadImages === 'function') {
+            vm.loadImages();
+            reply(true, 'called vm.loadImages()');
+          } else {
+            reply(false, 'vm.loadImages not found');
+          }
+          break;
+        }
         case 'ping':
           reply(true, {
             hasLoadFrameById: typeof window.loadFrameById === 'function',
             hasOnRequiredData: typeof window.onRequiredData === 'function',
-            hasOnRequiredDataDT: typeof window.onRequiredDataDT === 'function'
+            hasOnRequiredDataDT: typeof window.onRequiredDataDT === 'function',
+            parentTask: extractParentTaskContext()
           });
           break;
         default:

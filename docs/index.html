@@ -621,6 +621,96 @@
       max-width: 90vw;
       text-align: center;
     }
+
+    /* 现场照片样式 */
+    .photo-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 8px;
+    }
+
+    .photo-thumb {
+      width: 68px;
+      height: 52px;
+      border-radius: 8px;
+      background: #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+      color: #94a3b8;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .photo-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .photo-thumb-sm {
+      width: 44px;
+      height: 36px;
+      border-radius: 6px;
+    }
+
+    .photo-btns {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 4px;
+    }
+
+    .photo-btn {
+      height: 34px;
+      padding: 0 11px;
+      border-radius: 8px;
+      border: 1.5px solid #cbd5e1;
+      background: #fff;
+      color: #1e293b;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .photo-btn.primary {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+      color: #115e59;
+    }
+
+    .photo-btn.del {
+      border-color: #fecaca;
+      background: #fef2f2;
+      color: var(--danger);
+    }
+
+    .lightbox-mask {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: rgba(15, 23, 42, 0.88);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+
+    .lightbox-mask img {
+      max-width: 94vw;
+      max-height: 86vh;
+      border-radius: 10px;
+    }
+
+    .hidden-file { display: none; }
   </style>
 </head>
 <body>
@@ -688,6 +778,39 @@
           <div class="field">
             <div class="field-label"><span>安全管理人员（选填，同单位自动共用）</span></div>
             <input type="text" id="inpSafetyMgr" placeholder="填入后电脑插件会自动填进红框" autocomplete="off" />
+          </div>
+          <div class="field">
+            <div class="field-label"><span>本单位检验人员合照（同单位共用 1 张）</span><span id="editorInsSize" style="font-weight:500;"></span></div>
+            <div class="photo-row">
+              <div class="photo-thumb" id="editorInsThumb">未拍照</div>
+              <div style="flex:1;min-width:0;">
+                <div style="font-size:12px;color:#475569;">拍一次即可复用给同单位全部电梯</div>
+                <div class="photo-btns">
+                  <button type="button" class="photo-btn primary" id="btnEdInsCam">拍照</button>
+                  <button type="button" class="photo-btn" id="btnEdInsAlbum">相册</button>
+                  <button type="button" class="photo-btn del" id="btnEdInsDel">删</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 1.5 本台设备唯一性编号照片 -->
+        <section class="card">
+          <div class="card-title">
+            <span>本台设备唯一性编号照片</span>
+            <span class="card-sub" id="editorDevSize">未拍照</span>
+          </div>
+          <div class="photo-row">
+            <div class="photo-thumb" id="editorDevThumb">未拍照</div>
+            <div style="flex:1;min-width:0;">
+              <div style="font-size:12px;color:#475569;">控制柜铭牌 / 登记标志等（复制新增会自动清空）</div>
+              <div class="photo-btns">
+                <button type="button" class="photo-btn primary" id="btnEdDevCam">拍照</button>
+                <button type="button" class="photo-btn" id="btnEdDevAlbum">相册</button>
+                <button type="button" class="photo-btn del" id="btnEdDevDel">删</button>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -775,11 +898,23 @@
       </div>
     </div>
 
-    <!-- ==================== 弹窗：安全管理员 ==================== -->
+    <!-- ==================== 弹窗：安全管理员与检验员合照 ==================== -->
     <div id="mgrModal" class="modal-mask hidden">
       <div class="modal">
-        <h3 id="mgrModalTitle">编辑安全管理人员</h3>
+        <h3 id="mgrModalTitle">编辑单位共用信息</h3>
         <input type="text" id="inpMgrModal" placeholder="输入安全管理人员姓名" />
+        <div class="photo-row">
+          <div class="photo-thumb" id="modalInsThumb">未拍照</div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:12px;font-weight:600;color:#1e293b;">检验人员合照（共用）</div>
+            <div style="font-size:11px;color:#64748b;" id="modalInsSize">未拍摄</div>
+            <div class="photo-btns">
+              <button type="button" class="photo-btn primary" id="btnModalInsCam">拍照</button>
+              <button type="button" class="photo-btn" id="btnModalInsAlbum">相册</button>
+              <button type="button" class="photo-btn del" id="btnModalInsDel">删</button>
+            </div>
+          </div>
+        </div>
         <div class="modal-btns">
           <button type="button" class="btn btn-outline" id="btnCancelMgr" style="height:42px;">取消</button>
           <button type="button" class="btn btn-primary" id="btnSaveMgr" style="height:42px;">保存</button>
@@ -790,13 +925,24 @@
     <!-- ==================== 弹窗：导出 JSON ==================== -->
     <div id="exportModal" class="modal-mask hidden">
       <div class="modal">
-        <h3>已生成填表 JSON（v2）</h3>
+        <h3>已生成填表 JSON（v2.2）</h3>
+        <div id="exportSummary" style="font-size:12px;color:#0f766e;font-weight:600;"></div>
         <textarea id="exportTextarea" readonly></textarea>
         <div class="modal-btns">
-          <button type="button" class="btn btn-primary" id="btnCopyExport" style="height:42px;">复制 JSON 文本</button>
-          <button type="button" class="btn btn-outline" id="btnCloseExport" style="height:42px;">关闭</button>
+          <button type="button" class="btn btn-primary" id="btnDownloadAgain" style="height:42px;font-size:13px;">下载含照片JSON</button>
+          <button type="button" class="btn btn-outline" id="btnCopyExport" style="height:42px;font-size:13px;">仅复制文本(不含图)</button>
         </div>
+        <button type="button" class="btn btn-outline" id="btnCloseExport" style="height:40px;font-size:14px;">关闭</button>
       </div>
+    </div>
+
+    <!-- 隐藏文件选择器（相机/相册） -->
+    <input type="file" accept="image/*" capture="environment" class="hidden-file" id="fileCamInput" />
+    <input type="file" accept="image/*" class="hidden-file" id="fileAlbumInput" />
+
+    <!-- 大图预览 -->
+    <div id="lightboxMask" class="lightbox-mask hidden">
+      <img id="lightboxImg" src="" alt="照片预览" />
     </div>
 
     <div id="toast" class="toast hidden"></div>
@@ -930,12 +1076,169 @@
       ];
 
       let store = { records: [], unitMeta: {} };
+      let photoCache = {}; // { [key]: { dataUrl, sizeBytes } }
       let draft = null;
+      let draftDevPhoto = '';
+      let draftDevSize = 0;
+      let draftInsPhoto = '';
+      let draftInsSize = 0;
+      let modalInsPhoto = '';
+      let modalInsSize = 0;
+      let pendingPhotoTarget = null; // 'ed-dev' | 'ed-ins' | 'modal-ins'
+      let lastFullExportPayload = '';
+      let lastExportFilename = '';
+      let lastTextOnlyPayload = '';
       let editMode = 'new'; // 'new' | 'edit' | 'copy'
       let editingId = null;
       let floorStartNeg = false;
       let mgrTargetUnit = '';
       let toastTimer = null;
+
+      // ---------------- IndexedDB 照片存储 ----------------
+      const PhotoDB = {
+        dbPromise: null,
+        open() {
+          if (this.dbPromise) return this.dbPromise;
+          this.dbPromise = new Promise((resolve) => {
+            if (!window.indexedDB) { resolve(null); return; }
+            const req = indexedDB.open('taian_autofill_photos_v2', 1);
+            req.onupgradeneeded = (e) => {
+              const db = e.target.result;
+              if (!db.objectStoreNames.contains('photos')) {
+                db.createObjectStore('photos', { keyPath: 'id' });
+              }
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => resolve(null);
+          });
+          return this.dbPromise;
+        },
+        async getAll() {
+          const db = await this.open();
+          if (!db) return {};
+          return new Promise((resolve) => {
+            const map = {};
+            const tx = db.transaction('photos', 'readonly');
+            const req = tx.objectStore('photos').getAll();
+            req.onsuccess = () => {
+              (req.result || []).forEach((row) => {
+                if (row && row.id && row.dataUrl) map[row.id] = { dataUrl: row.dataUrl, sizeBytes: row.sizeBytes || 0 };
+              });
+              resolve(map);
+            };
+            req.onerror = () => resolve({});
+          });
+        },
+        async set(id, dataUrl, sizeBytes) {
+          photoCache[id] = { dataUrl, sizeBytes };
+          const db = await this.open();
+          if (!db) return;
+          return new Promise((resolve) => {
+            const tx = db.transaction('photos', 'readwrite');
+            tx.objectStore('photos').put({ id, dataUrl, sizeBytes, updatedAt: Date.now() });
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          });
+        },
+        async del(id) {
+          delete photoCache[id];
+          const db = await this.open();
+          if (!db) return;
+          return new Promise((resolve) => {
+            const tx = db.transaction('photos', 'readwrite');
+            tx.objectStore('photos').delete(id);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          });
+        },
+        async clear() {
+          photoCache = {};
+          const db = await this.open();
+          if (!db) return;
+          return new Promise((resolve) => {
+            const tx = db.transaction('photos', 'readwrite');
+            tx.objectStore('photos').clear();
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          });
+        }
+      };
+
+      function formatBytes(bytes) {
+        if (!bytes) return '';
+        if (bytes < 1024) return `${bytes} B`;
+        if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+      }
+
+      function estimateDataUrlBytes(dataUrl) {
+        if (!dataUrl) return 0;
+        const idx = dataUrl.indexOf(',');
+        const b64Len = idx >= 0 ? dataUrl.length - idx - 1 : dataUrl.length;
+        return Math.round(b64Len * 0.75);
+      }
+
+      async function compressPhotoFile(file, maxSide = 1280, quality = 0.78) {
+        let bitmap = null;
+        if (typeof createImageBitmap === 'function') {
+          try {
+            bitmap = await createImageBitmap(file);
+          } catch (e) { bitmap = null; }
+        }
+        if (bitmap) {
+          let w = bitmap.width;
+          let h = bitmap.height;
+          if (Math.max(w, h) > maxSide) {
+            const scale = maxSide / Math.max(w, h);
+            w = Math.round(w * scale);
+            h = Math.round(h * scale);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(bitmap, 0, 0, w, h);
+          if (bitmap.close) bitmap.close();
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          return { dataUrl, sizeBytes: estimateDataUrlBytes(dataUrl) };
+        }
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error('读取图片失败'));
+          reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => reject(new Error('解析图片失败'));
+            img.onload = () => {
+              let w = img.naturalWidth || img.width;
+              let h = img.naturalHeight || img.height;
+              if (Math.max(w, h) > maxSide) {
+                const scale = maxSide / Math.max(w, h);
+                w = Math.round(w * scale);
+                h = Math.round(h * scale);
+              }
+              const canvas = document.createElement('canvas');
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext('2d');
+              ctx.fillStyle = '#fff';
+              ctx.fillRect(0, 0, w, h);
+              ctx.drawImage(img, 0, 0, w, h);
+              const dataUrl = canvas.toDataURL('image/jpeg', quality);
+              resolve({ dataUrl, sizeBytes: estimateDataUrlBytes(dataUrl) });
+            };
+            img.src = reader.result;
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      function showLightbox(src) {
+        if (!src) return;
+        $('#lightboxImg').src = src;
+        $('#lightboxMask').classList.remove('hidden');
+      }
 
       const $ = (sel) => document.querySelector(sel);
 
@@ -1093,21 +1396,32 @@
         groups.forEach((items, unitName) => {
           const meta = store.unitMeta[unitName] || {};
           const mgrText = meta.safetyManager ? `安全员：${esc(meta.safetyManager)}` : '未填安全员';
+          const insEntry = photoCache[`unit:${unitName}`];
+          const insThumbHtml = insEntry && insEntry.dataUrl
+            ? `<div class="photo-thumb photo-thumb-sm" data-view-photo="unit:${esc(unitName)}"><img src="${insEntry.dataUrl}" alt="检验员" /></div>`
+            : '';
           html += `
             <div class="unit-card">
               <div class="unit-head">
+                ${insThumbHtml}
                 <div style="min-width:0;flex:1;">
                   <div class="unit-name">${esc(unitName)}（${items.length} 台）</div>
-                  <div class="unit-mgr">${mgrText}</div>
+                  <div class="unit-mgr">${mgrText}${insEntry ? ' · ✓ 检验员照' : ' · 缺检验员照'}</div>
                 </div>
-                <button type="button" class="unit-meta-btn" data-edit-mgr="${esc(unitName)}">改安全员</button>
+                <button type="button" class="unit-meta-btn" data-edit-mgr="${esc(unitName)}">安全员/合照</button>
               </div>
               ${items.map((rec) => {
                 const ft = floorText(rec);
-                const tags = makeTags(rec).map((x) => `<span class="tag ${x.c}">${esc(x.t)}</span>`).join('');
+                const devEntry = photoCache[`rec:${rec.id}`];
+                const devThumbHtml = devEntry && devEntry.dataUrl
+                  ? `<div class="photo-thumb photo-thumb-sm" data-view-photo="rec:${esc(rec.id)}"><img src="${devEntry.dataUrl}" alt="唯一性" /></div>`
+                  : '';
+                const photoTag = devEntry ? '<span class="tag tag-teal">✓ 唯一性照</span>' : '<span class="tag tag-warn">缺唯一性照</span>';
+                const tags = photoTag + makeTags(rec).map((x) => `<span class="tag ${x.c}">${esc(x.t)}</span>`).join('');
                 return `
                   <div class="rec-item">
                     <div class="rec-top">
+                      ${devThumbHtml}
                       <div style="min-width:0;flex:1;">
                         <div class="rec-title">${esc(rec.unitLabel || rec.deviceId || '未命名')}${ft ? `<span class="rec-floor">${esc(ft)}</span>` : ''}</div>
                         ${rec.note ? `<div class="rec-desc">${esc(rec.note)}</div>` : ''}
@@ -1125,13 +1439,23 @@
         });
         box.innerHTML = html;
 
+        box.querySelectorAll('[data-view-photo]').forEach((el) => {
+          el.addEventListener('click', () => {
+            const p = photoCache[el.getAttribute('data-view-photo')];
+            if (p && p.dataUrl) showLightbox(p.dataUrl);
+          });
+        });
+
         box.querySelectorAll('[data-edit-mgr]').forEach((btn) => {
           btn.addEventListener('click', () => {
             mgrTargetUnit = btn.getAttribute('data-edit-mgr');
-            $('#mgrModalTitle').textContent = `${mgrTargetUnit} · 安全管理人员`;
+            $('#mgrModalTitle').textContent = `${mgrTargetUnit} · 安全员与合照`;
             $('#inpMgrModal').value = (store.unitMeta[mgrTargetUnit] && store.unitMeta[mgrTargetUnit].safetyManager) || '';
+            const ins = photoCache[`unit:${mgrTargetUnit}`];
+            modalInsPhoto = ins ? ins.dataUrl : '';
+            modalInsSize = ins ? ins.sizeBytes : 0;
+            renderModalInsThumb();
             $('#mgrModal').classList.remove('hidden');
-            $('#inpMgrModal').focus();
           });
         });
 
@@ -1150,13 +1474,14 @@
         });
 
         box.querySelectorAll('[data-del-id]').forEach((btn) => {
-          btn.addEventListener('click', () => {
+          btn.addEventListener('click', async () => {
             const id = btn.getAttribute('data-del-id');
             const idx = store.records.findIndex((r) => r.id === id);
             if (idx < 0) return;
             const name = store.records[idx].unitLabel || '该台电梯';
             if (!confirm(`确定删除“${name}”？`)) return;
             store.records.splice(idx, 1);
+            await PhotoDB.del(`rec:${id}`);
             saveStore();
             renderMain();
             toast('已删除');
@@ -1226,9 +1551,33 @@
         const meta = store.unitMeta[draft.projectName] || {};
         $('#inpSafetyMgr').value = meta.safetyManager || '';
 
+        // 加载照片状态（复制配置新增时清空设备照避免串梯，但保留同单位共用检验员照）
+        const devP = mode === 'edit' && source ? photoCache[`rec:${source.id}`] : null;
+        draftDevPhoto = devP ? devP.dataUrl : '';
+        draftDevSize = devP ? devP.sizeBytes : 0;
+
+        const insP = draft.projectName ? photoCache[`unit:${draft.projectName}`] : null;
+        draftInsPhoto = insP ? insP.dataUrl : '';
+        draftInsSize = insP ? insP.sizeBytes : 0;
+
         renderEditor();
         $('#editorView').classList.remove('hidden');
         if (mode === 'copy') $('#inpUnitLabel').focus();
+      }
+
+      function renderEditorPhotos() {
+        const dt = $('#editorDevThumb');
+        dt.innerHTML = draftDevPhoto ? `<img src="${draftDevPhoto}" alt="设备照" />` : '未拍照';
+        $('#editorDevSize').textContent = draftDevPhoto ? `已拍 · ${formatBytes(draftDevSize)}` : '未拍照';
+
+        const it = $('#editorInsThumb');
+        it.innerHTML = draftInsPhoto ? `<img src="${draftInsPhoto}" alt="检验员" />` : '未拍照';
+        $('#editorInsSize').textContent = draftInsPhoto ? `已拍 · ${formatBytes(draftInsSize)}` : '';
+      }
+
+      function renderModalInsThumb() {
+        $('#modalInsThumb').innerHTML = modalInsPhoto ? `<img src="${modalInsPhoto}" alt="检验员" />` : '未拍照';
+        $('#modalInsSize').textContent = modalInsPhoto ? `已拍 · ${formatBytes(modalInsSize)}` : '未拍摄';
       }
 
       function closeEditor() {
@@ -1265,6 +1614,10 @@
             draft.projectName = name;
             $('#inpCompany').value = name;
             $('#inpSafetyMgr').value = (store.unitMeta[name] && store.unitMeta[name].safetyManager) || '';
+            const ins = photoCache[`unit:${name}`];
+            draftInsPhoto = ins ? ins.dataUrl : '';
+            draftInsSize = ins ? ins.sizeBytes : 0;
+            renderEditorPhotos();
             renderRecentCompanies();
           });
         });
@@ -1368,13 +1721,14 @@
 
       function renderEditor() {
         renderRecentCompanies();
+        renderEditorPhotos();
         renderFloorSection();
         renderCoreTable();
         renderSpecialAndOverrides();
         renderPreview();
       }
 
-      function commitDraft(nextAction) {
+      async function commitDraft(nextAction) {
         syncDraftInputs();
         if (!draft.projectName) {
           toast('请先填写使用单位名称');
@@ -1387,14 +1741,12 @@
           return;
         }
 
-        // 保存单位共用安全员
         const mgr = $('#inpSafetyMgr').value.trim();
         if (mgr) {
           if (!store.unitMeta[draft.projectName]) store.unitMeta[draft.projectName] = {};
           store.unitMeta[draft.projectName].safetyManager = mgr;
         }
 
-        // 保存前清理隐藏联动字段，避免残留脏数据
         const rec = JSON.parse(JSON.stringify(draft));
         rec.deviceId = rec.unitLabel;
         if (rec.switches.machineRoom === 'mrl') {
@@ -1404,6 +1756,18 @@
           rec.switches.sheaveType = 'metal';
         }
         rec.savedAt = new Date().toISOString();
+
+        // 保存照片到 IndexedDB
+        if (draftDevPhoto) {
+          await PhotoDB.set(`rec:${rec.id}`, draftDevPhoto, draftDevSize);
+        } else if (editMode === 'edit') {
+          await PhotoDB.del(`rec:${rec.id}`);
+        }
+        if (draftInsPhoto) {
+          await PhotoDB.set(`unit:${rec.projectName}`, draftInsPhoto, draftInsSize);
+        } else if (draft.projectName && photoCache[`unit:${draft.projectName}`] && !draftInsPhoto) {
+          // 显式清空时不强删同单位其他处照片，除非用户点删除
+        }
 
         if (editMode === 'edit' && editingId) {
           const idx = store.records.findIndex((r) => r.id === editingId);
@@ -1419,7 +1783,7 @@
           toast('已保存，同单位继续新增');
           openEditor('same-unit', { projectName: rec.projectName });
         } else if (nextAction === 'copy') {
-          toast('已保存，已复制配置');
+          toast('已保存，已复制配置（设备照已清空）');
           openEditor('copy', rec);
         } else {
           toast('已保存');
@@ -1507,38 +1871,94 @@
         });
       });
 
-      // 安全员弹窗
+      // 选择照片回调绑定
+      function triggerPhotoPick(target, useCamera) {
+        pendingPhotoTarget = target;
+        const inp = useCamera ? $('#fileCamInput') : $('#fileAlbumInput');
+        inp.value = '';
+        inp.click();
+      }
+
+      async function handlePickedFile(file) {
+        if (!file || !pendingPhotoTarget) return;
+        toast('压缩照片中...');
+        try {
+          const { dataUrl, sizeBytes } = await compressPhotoFile(file, 1280, 0.78);
+          if (pendingPhotoTarget === 'ed-dev') {
+            draftDevPhoto = dataUrl;
+            draftDevSize = sizeBytes;
+            renderEditorPhotos();
+          } else if (pendingPhotoTarget === 'ed-ins') {
+            draftInsPhoto = dataUrl;
+            draftInsSize = sizeBytes;
+            renderEditorPhotos();
+          } else if (pendingPhotoTarget === 'modal-ins') {
+            modalInsPhoto = dataUrl;
+            modalInsSize = sizeBytes;
+            renderModalInsThumb();
+          }
+          toast(`照片已就绪（${formatBytes(sizeBytes)}）`);
+        } catch (err) {
+          toast(`处理照片失败：${err.message || err}`);
+        } finally {
+          pendingPhotoTarget = null;
+        }
+      }
+
+      $('#fileCamInput').addEventListener('change', (e) => handlePickedFile(e.target.files && e.target.files[0]));
+      $('#fileAlbumInput').addEventListener('change', (e) => handlePickedFile(e.target.files && e.target.files[0]));
+
+      $('#btnEdDevCam').addEventListener('click', () => triggerPhotoPick('ed-dev', true));
+      $('#btnEdDevAlbum').addEventListener('click', () => triggerPhotoPick('ed-dev', false));
+      $('#btnEdDevDel').addEventListener('click', () => {
+        draftDevPhoto = '';
+        draftDevSize = 0;
+        renderEditorPhotos();
+      });
+      $('#editorDevThumb').addEventListener('click', () => showLightbox(draftDevPhoto));
+
+      $('#btnEdInsCam').addEventListener('click', () => triggerPhotoPick('ed-ins', true));
+      $('#btnEdInsAlbum').addEventListener('click', () => triggerPhotoPick('ed-ins', false));
+      $('#btnEdInsDel').addEventListener('click', async () => {
+        draftInsPhoto = '';
+        draftInsSize = 0;
+        const name = $('#inpCompany').value.trim();
+        if (name) await PhotoDB.del(`unit:${name}`);
+        renderEditorPhotos();
+      });
+      $('#editorInsThumb').addEventListener('click', () => showLightbox(draftInsPhoto));
+
+      $('#btnModalInsCam').addEventListener('click', () => triggerPhotoPick('modal-ins', true));
+      $('#btnModalInsAlbum').addEventListener('click', () => triggerPhotoPick('modal-ins', false));
+      $('#btnModalInsDel').addEventListener('click', () => {
+        modalInsPhoto = '';
+        modalInsSize = 0;
+        renderModalInsThumb();
+      });
+      $('#modalInsThumb').addEventListener('click', () => showLightbox(modalInsPhoto));
+
+      $('#lightboxMask').addEventListener('click', () => $('#lightboxMask').classList.add('hidden'));
+
+      // 安全员与检验员合照弹窗
       $('#btnCancelMgr').addEventListener('click', () => $('#mgrModal').classList.add('hidden'));
-      $('#btnSaveMgr').addEventListener('click', () => {
+      $('#btnSaveMgr').addEventListener('click', async () => {
         const val = $('#inpMgrModal').value.trim();
         if (!store.unitMeta[mgrTargetUnit]) store.unitMeta[mgrTargetUnit] = {};
         store.unitMeta[mgrTargetUnit].safetyManager = val;
+        if (modalInsPhoto) {
+          await PhotoDB.set(`unit:${mgrTargetUnit}`, modalInsPhoto, modalInsSize);
+        } else {
+          await PhotoDB.del(`unit:${mgrTargetUnit}`);
+        }
         saveStore();
         renderMain();
         $('#mgrModal').classList.add('hidden');
-        toast('已更新安全管理人员');
+        toast('已更新单位安全员与合照');
       });
 
-      // 导出 v2 JSON
-      $('#btnExportJson').addEventListener('click', () => {
-        if (!store.records.length) {
-          toast('列表为空，请先新增电梯');
-          return;
-        }
-        const now = new Date();
-        const pad = (n) => String(n).padStart(2, '0');
-        const filename = `电梯定检填表清单_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.json`;
-        const payload = JSON.stringify({
-          schemaVersion: 2,
-          standard: 'TSG T7001-2023',
-          exportedAt: now.toISOString(),
-          count: store.records.length,
-          unitMeta: store.unitMeta,
-          records: store.records
-        }, null, 2);
-
+      function triggerDownloadJson(content, filename) {
         try {
-          const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+          const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
@@ -1548,21 +1968,87 @@
           a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1500);
         } catch (e) {}
+      }
 
-        $('#exportTextarea').value = payload;
+      // 导出 v2.2 JSON（自动打包 IndexedDB 中的压缩照片，同单位检验员照只存 1 份）
+      $('#btnExportJson').addEventListener('click', () => {
+        if (!store.records.length) {
+          toast('列表为空，请先新增电梯');
+          return;
+        }
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        lastExportFilename = `电梯定检填表清单_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.json`;
+
+        const unitMetaExport = {};
+        let insCount = 0;
+        let devCount = 0;
+        const unitSet = new Set(store.records.map((r) => r.projectName).filter(Boolean));
+        unitSet.forEach((u) => {
+          const meta = Object.assign({}, store.unitMeta[u] || {});
+          const ins = photoCache[`unit:${u}`];
+          if (ins && ins.dataUrl) {
+            meta.inspectorPhoto = ins.dataUrl;
+            insCount += 1;
+          }
+          unitMetaExport[u] = meta;
+        });
+
+        const recordsWithPhotos = store.records.map((r) => {
+          const copy = Object.assign({}, r);
+          const dev = photoCache[`rec:${r.id}`];
+          if (dev && dev.dataUrl) {
+            copy.devicePhoto = dev.dataUrl;
+            devCount += 1;
+          }
+          return copy;
+        });
+
+        lastFullExportPayload = JSON.stringify({
+          schemaVersion: 2,
+          standard: 'TSG T7001-2023',
+          hasPhotos: insCount > 0 || devCount > 0,
+          exportedAt: now.toISOString(),
+          count: store.records.length,
+          unitMeta: unitMetaExport,
+          records: recordsWithPhotos
+        });
+
+        lastTextOnlyPayload = JSON.stringify({
+          schemaVersion: 2,
+          standard: 'TSG T7001-2023',
+          hasPhotos: false,
+          exportedAt: now.toISOString(),
+          count: store.records.length,
+          unitMeta: store.unitMeta,
+          records: store.records
+        }, null, 2);
+
+        triggerDownloadJson(lastFullExportPayload, lastExportFilename);
+
+        const totalBytes = new Blob([lastFullExportPayload]).size;
+        $('#exportSummary').textContent = `已打包 ${store.records.length} 台记录 · 检验员照 ${insCount} 张 + 设备照 ${devCount} 张 · 共 ${formatBytes(totalBytes)}`;
+        $('#exportTextarea').value = lastTextOnlyPayload;
         $('#exportModal').classList.remove('hidden');
-        toast(`已生成 ${store.records.length} 台记录 JSON`);
+        toast(`已导出 ${store.records.length} 台记录`);
+      });
+
+      $('#btnDownloadAgain').addEventListener('click', () => {
+        if (lastFullExportPayload) {
+          triggerDownloadJson(lastFullExportPayload, lastExportFilename || 'elevator_checklist.json');
+          toast('已触发下载含照片 JSON');
+        }
       });
 
       $('#btnCopyExport').addEventListener('click', async () => {
         const text = $('#exportTextarea').value;
         try {
           await navigator.clipboard.writeText(text);
-          toast('已复制全部 JSON 文本');
+          toast('已复制纯文本 JSON（不含照片）');
         } catch {
           $('#exportTextarea').select();
           document.execCommand('copy');
-          toast('已复制全部 JSON 文本');
+          toast('已复制纯文本 JSON（不含照片）');
         }
       });
 
@@ -1571,17 +2057,22 @@
         if (e.target === $('#exportModal')) $('#exportModal').classList.add('hidden');
       });
 
-      $('#btnClearAll').addEventListener('click', () => {
+      $('#btnClearAll').addEventListener('click', async () => {
         if (!store.records.length) return;
-        if (!confirm(`确定清空全部 ${store.records.length} 台记录吗？建议先导出 JSON！`)) return;
+        if (!confirm(`确定清空全部 ${store.records.length} 台记录及已拍照片吗？建议先导出 JSON！`)) return;
         store = { records: [], unitMeta: {} };
+        await PhotoDB.clear();
         saveStore();
         renderMain();
-        toast('已清空');
+        toast('已清空全部记录与照片');
       });
 
-      loadStore();
-      renderMain();
+      async function boot() {
+        loadStore();
+        photoCache = await PhotoDB.getAll();
+        renderMain();
+      }
+      boot();
     })();
   </script>
 </body>

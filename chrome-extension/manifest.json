@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "泰安特检-电梯定检原始记录自动填充",
-  "version": "2.1.0",
-  "description": "依据 TSG T7001-2023 用于泰安特检智慧云平台电梯定期检验原始记录 edit.html 的自动填表工具，支持手机端清单 JSON 导入、真实楼层站、使用单位自动记忆及附表自动生成同步。",
-  "permissions": ["storage"],
+  "version": "2.2.0",
+  "description": "依据 TSG T7001-2023 用于泰安特检智慧云平台电梯定期检验原始记录 edit.html 的自动填表工具，支持手机端清单与现场照片 JSON 导入、使用单位自动记忆、一键上传现场照片及附表自动同步。",
+  "permissions": ["storage", "unlimitedStorage"],
   "host_permissions": [
     "http://222.174.5.98:54321/*"
   ],
