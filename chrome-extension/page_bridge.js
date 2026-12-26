@@ -41,14 +41,60 @@
     return fallbackVm;
   }
 
+  function lookupTaskRowInParent(parentWin, taskId) {
+    try {
+      const nodes = parentWin.document.querySelectorAll('*');
+      for (let i = 0; i < nodes.length; i++) {
+        const vm = nodes[i].__vue__;
+        if (!vm || typeof vm !== 'object') continue;
+        const pools = [];
+        if (Array.isArray(vm.dataSource)) pools.push(vm.dataSource);
+        if (Array.isArray(vm.selectionRows)) pools.push(vm.selectionRows);
+        for (const list of pools) {
+          for (let j = 0; j < list.length; j++) {
+            const r = list[j];
+            if (r && String(r.id || '') === taskId) {
+              const raw = String(r.declareSeCode || '').trim();
+              const m = raw.match(/(\d{12,18})/);
+              const code = m ? m[1] : raw.replace(/\s+/g, '');
+              return {
+                declareSeCode: code,
+                flowNo: code.length >= 12 ? code.slice(0, -3) : '',
+                taskSeq: code.length >= 12 ? code.slice(-3) : '',
+                companyName: String(r.useUnitName || r.unitNameDeclareForm || '').trim()
+              };
+            }
+          }
+        }
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
   function extractParentTaskContext() {
     const vm = findActiveReportEditorVm();
     if (!vm) return null;
     const taskId = String((vm.record && (vm.record.taskId || vm.record.declareSeListId)) || '').trim();
     if (!taskId) return null;
     const images = Array.isArray(vm.images) ? vm.images : [];
+    let extra = null;
+    try {
+      extra = lookupTaskRowInParent(window.parent, taskId);
+    } catch {
+      extra = null;
+    }
+    const fallbackCodeRaw = String((vm.record && vm.record.declareSeCode) || '').trim();
+    const fm = fallbackCodeRaw.match(/(\d{12,18})/);
+    const fallbackCode = fm ? fm[1] : '';
+    const declareSeCode = (extra && extra.declareSeCode) || fallbackCode;
     return {
       declareSeListId: taskId,
+      declareSeCode,
+      flowNo: (extra && extra.flowNo) || (declareSeCode.length >= 12 ? declareSeCode.slice(0, -3) : ''),
+      taskSeq: (extra && extra.taskSeq) || (declareSeCode.length >= 12 ? declareSeCode.slice(-3) : ''),
+      companyName: (extra && extra.companyName) || '',
       existingCount: images.length,
       treeType: String((vm.record && vm.record.treeType) || ''),
       canRefresh: typeof vm.loadImages === 'function'

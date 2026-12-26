@@ -625,26 +625,49 @@
     return na.length >= 3 && nb.length >= 3 && (na.includes(nb) || nb.includes(na));
   }
 
+  function parseAcceptanceCode(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return { declareSeCode: '', flowNo: '', taskSeq: '' };
+    const m = text.match(/(\d{12,18})/);
+    const code = m ? m[1] : text.replace(/\s+/g, '');
+    const flowNo = code.length >= 12 ? code.slice(0, -3) : '';
+    const taskSeq = code.length >= 12 ? code.slice(-3) : '';
+    return { declareSeCode: code, flowNo, taskSeq };
+  }
+
   function parseImportedPayload(raw) {
     const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
     let list = [];
     let unitMeta = {};
+    let flowMeta = {};
 
     if (Array.isArray(parsed)) {
       list = parsed;
     } else if (parsed && Array.isArray(parsed.records)) {
       list = parsed.records;
       if (parsed.unitMeta && typeof parsed.unitMeta === 'object') {
-        unitMeta = parsed.unitMeta;
+        unitMeta = Object.assign({}, parsed.unitMeta);
+      }
+      if (parsed.flowMeta && typeof parsed.flowMeta === 'object') {
+        flowMeta = Object.assign({}, parsed.flowMeta);
       }
     } else {
       throw new Error('JSON 格式不正确：需要包含 records 数组或直接为记录数组');
     }
 
     const records = list.map((item, idx) => {
+      const codeParsed = parseAcceptanceCode(item.declareSeCode || item.acceptanceNo || '');
+      const declareSeListId = String(item.declareSeListId || item.taskId || '').trim();
+      const declareSeCode = codeParsed.declareSeCode;
+      const flowNo = String(item.flowNo || codeParsed.flowNo || '').trim();
+      const taskSeq = String(item.taskSeq || codeParsed.taskSeq || '').trim();
+
       const projectName = String(item.projectName || item.companyName || '').trim();
       const unitLabel = String(item.unitLabel || '').trim();
-      const deviceId = String(item.deviceId || item.id || item.certNo || item.productNo || unitLabel || '').trim();
+      const deviceId = String(item.deviceId || declareSeCode || item.id || item.certNo || item.productNo || unitLabel || '').trim();
+      const regCode = String(item.regCode || '').trim();
+      const certNo = String(item.certNo || '').trim();
+      const productNo = String(item.productNo || '').trim();
       const note = String(item.note || item.remark || '').trim();
       const mfgYear = item.mfgYear !== undefined && item.mfgYear !== '' ? String(item.mfgYear).trim() : '';
 
@@ -671,7 +694,17 @@
         ? item.inspectorPhoto
         : '';
 
-      // 从记录内联 safetyManager / inspectorPhoto 补充到 unitMeta（如果存在）
+      if (flowNo && (item.safetyManager || inlineInspectorPhoto || projectName)) {
+        if (!flowMeta[flowNo]) flowMeta[flowNo] = { flowNo, companyName: projectName };
+        if (projectName && !flowMeta[flowNo].companyName) flowMeta[flowNo].companyName = projectName;
+        if (item.safetyManager && !flowMeta[flowNo].safetyManager) {
+          flowMeta[flowNo].safetyManager = String(item.safetyManager).trim();
+        }
+        if (inlineInspectorPhoto && !flowMeta[flowNo].inspectorPhoto) {
+          flowMeta[flowNo].inspectorPhoto = inlineInspectorPhoto;
+        }
+      }
+
       if (projectName && (item.safetyManager || inlineInspectorPhoto)) {
         if (!unitMeta[projectName]) unitMeta[projectName] = {};
         if (item.safetyManager && !unitMeta[projectName].safetyManager) {
@@ -684,9 +717,20 @@
 
       return {
         _idx: idx,
+        declareSeListId,
+        declareSeCode,
+        flowNo,
+        taskSeq,
         projectName,
         unitLabel,
         deviceId,
+        regCode,
+        certNo,
+        productNo,
+        deviceType: String(item.deviceType || '').trim(),
+        model: String(item.model || '').trim(),
+        paramView: String(item.paramView || '').trim(),
+        testBookNum: String(item.testBookNum || '').trim(),
         note,
         mfgYear,
         floorStart,
@@ -694,13 +738,14 @@
         missingFloors,
         throughDoors,
         devicePhoto,
+        checked: item.checked !== undefined ? Boolean(item.checked) : true,
         switches,
         overrides,
         savedAt: item.savedAt || ''
       };
     });
 
-    return { records, unitMeta };
+    return { records, unitMeta, flowMeta };
   }
 
   function parseImportedJson(raw) {
@@ -710,6 +755,7 @@
   function matchFromPool(pool, pageIds, isSameCompany) {
     const candidates = [
       { field: '使用登记证编号', raw: pageIds && pageIds.certNo },
+      { field: '注册代码', raw: pageIds && pageIds.regCode },
       { field: '产品编号', raw: pageIds && pageIds.productNo },
       { field: '单位内编号', raw: pageIds && pageIds.unitNo }
     ]
@@ -723,10 +769,12 @@
 
     if (!candidates.length || !pool.length) return null;
 
-    // 1. 严格精确匹配（登记证/产品号/单位内编号 vs deviceId/unitLabel）
+    // 1. 严格精确匹配（登记证/注册代码/产品号/单位内编号 vs certNo/regCode/productNo/deviceId/unitLabel）
     for (const cand of candidates) {
       for (const rec of pool) {
-        const keys = [rec.deviceId, rec.unitLabel].map(normalizeStrict).filter(Boolean);
+        const keys = [rec.certNo, rec.regCode, rec.productNo, rec.deviceId, rec.unitLabel]
+          .map(normalizeStrict)
+          .filter(Boolean);
         if (keys.includes(cand.strict)) {
           return {
             record: rec,
@@ -817,9 +865,52 @@
   function matchRecord(records, pageIds) {
     if (!Array.isArray(records) || records.length === 0) return null;
     const indexed = records.map((r, i) => (r._idx !== undefined ? r : Object.assign({ _idx: i }, r)));
+    const pageTaskId = pageIds && pageIds.declareSeListId ? String(pageIds.declareSeListId).trim() : '';
+    const pageCodeParsed = parseAcceptanceCode(pageIds && pageIds.declareSeCode);
+    const pageCode = pageCodeParsed.declareSeCode;
+    const pageFlow = (pageIds && pageIds.flowNo) ? String(pageIds.flowNo).trim() : pageCodeParsed.flowNo;
     const pageCompany = pageIds && pageIds.companyName ? String(pageIds.companyName).trim() : '';
 
-    // 优先在同单位内匹配
+    // 第 1 级：declareSeListId 任务主键精确匹配（100% 唯一）
+    if (pageTaskId) {
+      const hit = indexed.find((r) => r.declareSeListId && String(r.declareSeListId).trim() === pageTaskId);
+      if (hit) {
+        return {
+          record: hit,
+          index: hit._idx,
+          matchType: 'task_id',
+          sameCompany: true,
+          matchedField: '任务ID',
+          matchedValue: pageTaskId
+        };
+      }
+    }
+
+    // 第 2 级：完整 15 位受理编号精确匹配（100% 唯一）
+    if (pageCode) {
+      const hit = indexed.find((r) => r.declareSeCode && parseAcceptanceCode(r.declareSeCode).declareSeCode === pageCode);
+      if (hit) {
+        return {
+          record: hit,
+          index: hit._idx,
+          matchType: 'accept_code',
+          sameCompany: true,
+          matchedField: '受理编号',
+          matchedValue: pageCode
+        };
+      }
+    }
+
+    // 第 3 级：优先同流转单内匹配
+    if (pageFlow) {
+      const sameFlowPool = indexed.filter((r) => r.flowNo && r.flowNo === pageFlow);
+      if (sameFlowPool.length > 0) {
+        const hit = matchFromPool(sameFlowPool, pageIds, true);
+        if (hit) return hit;
+      }
+    }
+
+    // 第 4 级：优先在同单位内匹配
     if (pageCompany) {
       const sameCompanyPool = indexed.filter((r) => r.projectName && companiesMatch(r.projectName, pageCompany));
       if (sameCompanyPool.length > 0) {
@@ -828,7 +919,7 @@
       }
     }
 
-    // 全局精确/模糊兜底
+    // 第 5 级：全局精确/模糊兜底
     return matchFromPool(indexed, pageIds, false);
   }
 
@@ -898,6 +989,7 @@
     normalizeId,
     normalizeStrict,
     companiesMatch,
+    parseAcceptanceCode,
     parseImportedPayload,
     parseImportedJson,
     matchRecord,

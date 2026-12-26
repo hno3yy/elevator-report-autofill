@@ -720,10 +720,11 @@
       <header class="header">
         <div>
           <h1>电梯定检清单</h1>
-          <div class="sub">TSG T7001-2023 直梯定检 · 自动填表专用</div>
+          <div class="sub">预同步任务 · 受理编号精准回填</div>
         </div>
-        <span class="hdr-pill">离线可用</span>
+        <button type="button" id="btnImportTasks" style="border:1px solid rgba(255,255,255,0.45);background:rgba(255,255,255,0.2);color:#fff;border-radius:9px;padding:6px 10px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">导入任务</button>
       </header>
+      <input type="file" accept=".json,application/json" class="hidden-file" id="fileImportTasks" />
 
       <main class="main-body">
         <div class="summary-bar">
@@ -754,6 +755,17 @@
         <div id="copyBanner" class="copy-banner hidden">
           已复制上一台配置（已清空梯号/备注/例外项），改一下梯号即可保存
         </div>
+
+        <!-- 预同步受理编号信息条（仅预同步任务显示） -->
+        <section class="card hidden" id="presyncInfoCard" style="background:#f0fdfa;border-color:#99f6e4;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:12px;color:#0f766e;font-weight:700;" id="presyncCodeText">受理编号：-</div>
+              <div style="font-size:11px;color:#334155;margin-top:2px;" id="presyncMetaText">-</div>
+            </div>
+            <button type="button" class="photo-btn primary hidden" id="btnCopyFromPrevFlow" style="white-space:nowrap;">套用同单配置</button>
+          </div>
+        </section>
 
         <!-- 1. 单位与定位 -->
         <section class="card">
@@ -1075,7 +1087,7 @@
         { key: 'isNew2023', label: '焕新/23新规梯' }
       ];
 
-      let store = { records: [], unitMeta: {} };
+      let store = { records: [], unitMeta: {}, flowMeta: {} };
       let photoCache = {}; // { [key]: { dataUrl, sizeBytes } }
       let draft = null;
       let draftDevPhoto = '';
@@ -1091,6 +1103,8 @@
       let editMode = 'new'; // 'new' | 'edit' | 'copy'
       let editingId = null;
       let floorStartNeg = false;
+      let mgrTargetGroupKey = '';
+      let mgrTargetFlowNo = '';
       let mgrTargetUnit = '';
       let toastTimer = null;
 
@@ -1262,6 +1276,28 @@
         toastTimer = setTimeout(() => el.classList.add('hidden'), 2000);
       }
 
+      function parseAcceptanceCode(raw) {
+        const text = String(raw || '').trim();
+        if (!text) return { declareSeCode: '', flowNo: '', taskSeq: '' };
+        const m = text.match(/(\d{12,18})/);
+        const code = m ? m[1] : text.replace(/\s+/g, '');
+        const flowNo = code.length >= 12 ? code.slice(0, -3) : '';
+        const taskSeq = code.length >= 12 ? code.slice(-3) : '';
+        return { declareSeCode: code, flowNo, taskSeq };
+      }
+
+      function getSharedPhotoKey(flowNo, companyName) {
+        if (flowNo) return `flow:${flowNo}`;
+        return `unit:${companyName}`;
+      }
+
+      function getSharedMeta(flowNo, companyName) {
+        if (flowNo && store.flowMeta && store.flowMeta[flowNo]) {
+          return store.flowMeta[flowNo];
+        }
+        return (companyName && store.unitMeta && store.unitMeta[companyName]) || {};
+      }
+
       function loadStore() {
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
@@ -1270,7 +1306,8 @@
             if (p && Array.isArray(p.records)) {
               store = {
                 records: p.records,
-                unitMeta: p.unitMeta && typeof p.unitMeta === 'object' ? p.unitMeta : {}
+                unitMeta: p.unitMeta && typeof p.unitMeta === 'object' ? p.unitMeta : {},
+                flowMeta: p.flowMeta && typeof p.flowMeta === 'object' ? p.flowMeta : {}
               };
             }
           }
@@ -1377,38 +1414,50 @@
       function renderMain() {
         const d = new Date();
         $('#summaryDate').textContent = `${d.getMonth() + 1}月${d.getDate()}日 清单`;
-        $('#summaryCount').textContent = `共 ${store.records.length} 台`;
+        const doneCount = store.records.filter((r) => r.checked !== false).length;
+        $('#summaryCount').textContent = `共 ${store.records.length} 台 · 已勾 ${doneCount}`;
 
         const box = $('#recordGroups');
         if (!store.records.length) {
-          box.innerHTML = '<div class="empty-state">还没有记录<br/>点击下方 <b>+ 新增电梯</b> 开始现场勾选</div>';
+          box.innerHTML = '<div class="empty-state">还没有记录<br/>点右上角 <b>导入任务</b> 载入待办任务包<br/>或点下方 <b>+ 新增电梯</b> 手动录入</div>';
           return;
         }
 
         const groups = new Map();
         store.records.forEach((rec) => {
-          const key = rec.projectName || '未填使用单位';
-          if (!groups.has(key)) groups.set(key, []);
-          groups.get(key).push(rec);
+          const flowNo = rec.flowNo || '';
+          const groupKey = flowNo ? `flow:${flowNo}` : `unit:${rec.projectName || '未填使用单位'}`;
+          if (!groups.has(groupKey)) {
+            groups.set(groupKey, { flowNo, unitName: rec.projectName || '未填使用单位', items: [] });
+          }
+          groups.get(groupKey).items.push(rec);
         });
 
         let html = '';
-        groups.forEach((items, unitName) => {
-          const meta = store.unitMeta[unitName] || {};
+        groups.forEach((grp, groupKey) => {
+          const { flowNo, unitName, items } = grp;
+          items.sort((a, b) => String(a.taskSeq || 'zzz').localeCompare(String(b.taskSeq || 'zzz')));
+          const meta = getSharedMeta(flowNo, unitName);
           const mgrText = meta.safetyManager ? `安全员：${esc(meta.safetyManager)}` : '未填安全员';
-          const insEntry = photoCache[`unit:${unitName}`];
+          const photoKey = getSharedPhotoKey(flowNo, unitName);
+          const insEntryKey = photoCache[photoKey] ? photoKey : (unitName && photoCache[`unit:${unitName}`] ? `unit:${unitName}` : photoKey);
+          const insEntry = photoCache[insEntryKey];
           const insThumbHtml = insEntry && insEntry.dataUrl
-            ? `<div class="photo-thumb photo-thumb-sm" data-view-photo="unit:${esc(unitName)}"><img src="${insEntry.dataUrl}" alt="检验员" /></div>`
+            ? `<div class="photo-thumb photo-thumb-sm" data-view-photo="${esc(insEntryKey)}"><img src="${insEntry.dataUrl}" alt="检验员" /></div>`
             : '';
+          const titleLine = flowNo
+            ? `<div style="font-size:11px;color:#0f766e;font-weight:700;">流转单 ${esc(flowNo)}</div><div class="unit-name">${esc(unitName)}（${items.length} 台）</div>`
+            : `<div class="unit-name">${esc(unitName)}（${items.length} 台）</div>`;
+
           html += `
             <div class="unit-card">
               <div class="unit-head">
                 ${insThumbHtml}
                 <div style="min-width:0;flex:1;">
-                  <div class="unit-name">${esc(unitName)}（${items.length} 台）</div>
+                  ${titleLine}
                   <div class="unit-mgr">${mgrText}${insEntry ? ' · ✓ 检验员照' : ' · 缺检验员照'}</div>
                 </div>
-                <button type="button" class="unit-meta-btn" data-edit-mgr="${esc(unitName)}">安全员/合照</button>
+                <button type="button" class="unit-meta-btn" data-edit-grp="${esc(groupKey)}" data-grp-flow="${esc(flowNo)}" data-grp-unit="${esc(unitName)}">安全员/合照</button>
               </div>
               ${items.map((rec) => {
                 const ft = floorText(rec);
@@ -1416,19 +1465,25 @@
                 const devThumbHtml = devEntry && devEntry.dataUrl
                   ? `<div class="photo-thumb photo-thumb-sm" data-view-photo="rec:${esc(rec.id)}"><img src="${devEntry.dataUrl}" alt="唯一性" /></div>`
                   : '';
+                const isChecked = rec.checked !== false;
+                const statusTag = isChecked
+                  ? '<span class="tag tag-teal">✓ 已勾选</span>'
+                  : '<span class="tag tag-warn">待现场勾选</span>';
                 const photoTag = devEntry ? '<span class="tag tag-teal">✓ 唯一性照</span>' : '<span class="tag tag-warn">缺唯一性照</span>';
-                const tags = photoTag + makeTags(rec).map((x) => `<span class="tag ${x.c}">${esc(x.t)}</span>`).join('');
+                const seqBadge = rec.taskSeq ? `<span class="tag tag-blue">#${esc(rec.taskSeq)}</span> ` : '';
+                const tags = statusTag + photoTag + (isChecked ? makeTags(rec).map((x) => `<span class="tag ${x.c}">${esc(x.t)}</span>`).join('') : '');
+                const subParts = [rec.declareSeCode, rec.model, rec.paramView, rec.note].filter(Boolean);
                 return `
                   <div class="rec-item">
                     <div class="rec-top">
                       ${devThumbHtml}
                       <div style="min-width:0;flex:1;">
-                        <div class="rec-title">${esc(rec.unitLabel || rec.deviceId || '未命名')}${ft ? `<span class="rec-floor">${esc(ft)}</span>` : ''}</div>
-                        ${rec.note ? `<div class="rec-desc">${esc(rec.note)}</div>` : ''}
+                        <div class="rec-title">${seqBadge}${esc(rec.unitLabel || rec.deviceId || '未命名')}${ft ? `<span class="rec-floor">${esc(ft)}</span>` : ''}</div>
+                        ${subParts.length ? `<div class="rec-desc">${esc(subParts.join(' · '))}</div>` : ''}
                       </div>
                       <div class="rec-actions">
-                        <button type="button" class="mini-btn copy" data-copy-id="${esc(rec.id)}">复制</button>
-                        <button type="button" class="mini-btn" data-edit-id="${esc(rec.id)}">编辑</button>
+                        ${!rec.declareSeCode ? `<button type="button" class="mini-btn copy" data-copy-id="${esc(rec.id)}">复制</button>` : ''}
+                        <button type="button" class="mini-btn" data-edit-id="${esc(rec.id)}">${isChecked ? '编辑' : '勾选'}</button>
                         <button type="button" class="mini-btn del" data-del-id="${esc(rec.id)}">删</button>
                       </div>
                     </div>
@@ -1446,12 +1501,17 @@
           });
         });
 
-        box.querySelectorAll('[data-edit-mgr]').forEach((btn) => {
+        box.querySelectorAll('[data-edit-grp]').forEach((btn) => {
           btn.addEventListener('click', () => {
-            mgrTargetUnit = btn.getAttribute('data-edit-mgr');
-            $('#mgrModalTitle').textContent = `${mgrTargetUnit} · 安全员与合照`;
-            $('#inpMgrModal').value = (store.unitMeta[mgrTargetUnit] && store.unitMeta[mgrTargetUnit].safetyManager) || '';
-            const ins = photoCache[`unit:${mgrTargetUnit}`];
+            mgrTargetGroupKey = btn.getAttribute('data-edit-grp');
+            mgrTargetFlowNo = btn.getAttribute('data-grp-flow') || '';
+            mgrTargetUnit = btn.getAttribute('data-grp-unit') || '';
+            const label = mgrTargetFlowNo ? `流转单 ${mgrTargetFlowNo}` : mgrTargetUnit;
+            $('#mgrModalTitle').textContent = `${label} · 安全员与合照`;
+            const meta = getSharedMeta(mgrTargetFlowNo, mgrTargetUnit);
+            $('#inpMgrModal').value = meta.safetyManager || '';
+            const pKey = getSharedPhotoKey(mgrTargetFlowNo, mgrTargetUnit);
+            const ins = photoCache[pKey] || (mgrTargetUnit ? photoCache[`unit:${mgrTargetUnit}`] : null);
             modalInsPhoto = ins ? ins.dataUrl : '';
             modalInsSize = ins ? ins.sizeBytes : 0;
             renderModalInsThumb();
@@ -1548,21 +1608,54 @@
         $('#inpCompany').value = draft.projectName || '';
         $('#inpUnitLabel').value = draft.unitLabel || '';
         $('#inpNote').value = draft.note || '';
-        const meta = store.unitMeta[draft.projectName] || {};
+        const meta = getSharedMeta(draft.flowNo || '', draft.projectName);
         $('#inpSafetyMgr').value = meta.safetyManager || '';
 
-        // 加载照片状态（复制配置新增时清空设备照避免串梯，但保留同单位共用检验员照）
+        const infoCard = $('#presyncInfoCard');
+        const copyPrevBtn = $('#btnCopyFromPrevFlow');
+        if (draft.declareSeCode || draft.declareSeListId) {
+          infoCard.classList.remove('hidden');
+          $('#presyncCodeText').textContent = `受理编号：${draft.declareSeCode || '-'} ${draft.taskSeq ? `(#${draft.taskSeq})` : ''}`;
+          const mParts = [
+            draft.certNo ? `登记:${draft.certNo}` : '',
+            draft.productNo ? `出厂:${draft.productNo}` : '',
+            draft.model ? `型号:${draft.model}` : '',
+            draft.paramView || ''
+          ].filter(Boolean);
+          $('#presyncMetaText').textContent = mParts.join(' · ') || '已绑定任务ID，回电脑自动精准匹配';
+          const prevPeer = findPrevFlowPeer(draft);
+          if (prevPeer) {
+            copyPrevBtn.classList.remove('hidden');
+            copyPrevBtn.textContent = `套用 #${prevPeer.taskSeq || '上一台'} 配置`;
+          } else {
+            copyPrevBtn.classList.add('hidden');
+          }
+        } else {
+          infoCard.classList.add('hidden');
+        }
+
         const devP = mode === 'edit' && source ? photoCache[`rec:${source.id}`] : null;
         draftDevPhoto = devP ? devP.dataUrl : '';
         draftDevSize = devP ? devP.sizeBytes : 0;
 
-        const insP = draft.projectName ? photoCache[`unit:${draft.projectName}`] : null;
+        const pKey = getSharedPhotoKey(draft.flowNo || '', draft.projectName);
+        const insP = photoCache[pKey] || (draft.projectName ? photoCache[`unit:${draft.projectName}`] : null);
         draftInsPhoto = insP ? insP.dataUrl : '';
         draftInsSize = insP ? insP.sizeBytes : 0;
 
         renderEditor();
         $('#editorView').classList.remove('hidden');
         if (mode === 'copy') $('#inpUnitLabel').focus();
+      }
+
+      function findPrevFlowPeer(cur) {
+        if (!cur || (!cur.flowNo && !cur.projectName)) return null;
+        const peers = store.records.filter((r) =>
+          r.id !== cur.id &&
+          r.checked !== false &&
+          ((cur.flowNo && r.flowNo === cur.flowNo) || (!cur.flowNo && cur.projectName && r.projectName === cur.projectName))
+        );
+        return peers.length ? peers[peers.length - 1] : null;
       }
 
       function renderEditorPhotos() {
@@ -1743,12 +1836,18 @@
 
         const mgr = $('#inpSafetyMgr').value.trim();
         if (mgr) {
+          if (draft.flowNo) {
+            if (!store.flowMeta) store.flowMeta = {};
+            if (!store.flowMeta[draft.flowNo]) store.flowMeta[draft.flowNo] = { flowNo: draft.flowNo, companyName: draft.projectName };
+            store.flowMeta[draft.flowNo].safetyManager = mgr;
+          }
           if (!store.unitMeta[draft.projectName]) store.unitMeta[draft.projectName] = {};
           store.unitMeta[draft.projectName].safetyManager = mgr;
         }
 
         const rec = JSON.parse(JSON.stringify(draft));
-        rec.deviceId = rec.unitLabel;
+        rec.deviceId = rec.declareSeCode || rec.unitLabel;
+        rec.checked = true;
         if (rec.switches.machineRoom === 'mrl') {
           rec.switches.handwheel = 'with_wheel';
         }
@@ -1757,16 +1856,14 @@
         }
         rec.savedAt = new Date().toISOString();
 
-        // 保存照片到 IndexedDB
         if (draftDevPhoto) {
           await PhotoDB.set(`rec:${rec.id}`, draftDevPhoto, draftDevSize);
         } else if (editMode === 'edit') {
           await PhotoDB.del(`rec:${rec.id}`);
         }
         if (draftInsPhoto) {
+          if (rec.flowNo) await PhotoDB.set(`flow:${rec.flowNo}`, draftInsPhoto, draftInsSize);
           await PhotoDB.set(`unit:${rec.projectName}`, draftInsPhoto, draftInsSize);
-        } else if (draft.projectName && photoCache[`unit:${draft.projectName}`] && !draftInsPhoto) {
-          // 显式清空时不强删同单位其他处照片，除非用户点删除
         }
 
         if (editMode === 'edit' && editingId) {
@@ -1943,17 +2040,131 @@
       $('#btnCancelMgr').addEventListener('click', () => $('#mgrModal').classList.add('hidden'));
       $('#btnSaveMgr').addEventListener('click', async () => {
         const val = $('#inpMgrModal').value.trim();
-        if (!store.unitMeta[mgrTargetUnit]) store.unitMeta[mgrTargetUnit] = {};
-        store.unitMeta[mgrTargetUnit].safetyManager = val;
+        if (mgrTargetFlowNo) {
+          if (!store.flowMeta) store.flowMeta = {};
+          if (!store.flowMeta[mgrTargetFlowNo]) store.flowMeta[mgrTargetFlowNo] = { flowNo: mgrTargetFlowNo, companyName: mgrTargetUnit };
+          store.flowMeta[mgrTargetFlowNo].safetyManager = val;
+        }
+        if (mgrTargetUnit) {
+          if (!store.unitMeta[mgrTargetUnit]) store.unitMeta[mgrTargetUnit] = {};
+          store.unitMeta[mgrTargetUnit].safetyManager = val;
+        }
+        const pKey = getSharedPhotoKey(mgrTargetFlowNo, mgrTargetUnit);
         if (modalInsPhoto) {
-          await PhotoDB.set(`unit:${mgrTargetUnit}`, modalInsPhoto, modalInsSize);
+          await PhotoDB.set(pKey, modalInsPhoto, modalInsSize);
+          if (mgrTargetUnit) await PhotoDB.set(`unit:${mgrTargetUnit}`, modalInsPhoto, modalInsSize);
         } else {
-          await PhotoDB.del(`unit:${mgrTargetUnit}`);
+          await PhotoDB.del(pKey);
         }
         saveStore();
         renderMain();
         $('#mgrModal').classList.add('hidden');
-        toast('已更新单位安全员与合照');
+        toast('已更新安全员与合照');
+      });
+
+      // 导入待检任务包（来自电脑端待办页预同步导出）
+      $('#btnImportTasks').addEventListener('click', () => {
+        $('#fileImportTasks').value = '';
+        $('#fileImportTasks').click();
+      });
+      $('#fileImportTasks').addEventListener('change', (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(reader.result);
+            const rows = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.records) ? parsed.records : null);
+            if (!rows) throw new Error('文件缺少 records 数组');
+
+            if (parsed.flowMeta && typeof parsed.flowMeta === 'object') {
+              if (!store.flowMeta) store.flowMeta = {};
+              Object.keys(parsed.flowMeta).forEach((k) => {
+                const fm = parsed.flowMeta[k];
+                const prev = store.flowMeta[k] || {};
+                store.flowMeta[k] = Object.assign({}, prev, fm, { safetyManager: prev.safetyManager || fm.safetyManager || '' });
+              });
+            }
+            if (parsed.unitMeta && typeof parsed.unitMeta === 'object') {
+              Object.keys(parsed.unitMeta).forEach((k) => {
+                const um = parsed.unitMeta[k];
+                const prev = store.unitMeta[k] || {};
+                store.unitMeta[k] = Object.assign({}, prev, um, { safetyManager: prev.safetyManager || um.safetyManager || '' });
+              });
+            }
+
+            let added = 0;
+            let skipped = 0;
+            rows.forEach((item) => {
+              const cp = parseAcceptanceCode(item.declareSeCode || '');
+              const taskId = String(item.declareSeListId || '').trim();
+              const code = cp.declareSeCode;
+              const exists = store.records.some((r) =>
+                (taskId && r.declareSeListId && r.declareSeListId === taskId) ||
+                (code && r.declareSeCode && r.declareSeCode === code)
+              );
+              if (exists) { skipped += 1; return; }
+              store.records.push({
+                id: uid(),
+                declareSeListId: taskId,
+                declareSeCode: code,
+                flowNo: String(item.flowNo || cp.flowNo || ''),
+                taskSeq: String(item.taskSeq || cp.taskSeq || ''),
+                projectName: String(item.projectName || item.companyName || '').trim(),
+                unitLabel: String(item.unitLabel || (cp.taskSeq ? `#${cp.taskSeq}` : '')).trim(),
+                deviceId: code || String(item.deviceId || ''),
+                regCode: String(item.regCode || ''),
+                certNo: String(item.certNo || ''),
+                productNo: String(item.productNo || ''),
+                deviceType: String(item.deviceType || ''),
+                model: String(item.model || ''),
+                paramView: String(item.paramView || ''),
+                floorStart: '',
+                floorEnd: '',
+                missingFloors: '',
+                throughDoors: '',
+                switches: Object.assign({}, DEFAULT_SWITCHES, item.switches || {}),
+                overrides: Object.assign({}, item.overrides || {}),
+                note: String(item.note || ''),
+                checked: false,
+                savedAt: ''
+              });
+              added += 1;
+            });
+
+            saveStore();
+            renderMain();
+            toast(`已导入 ${added} 台待检任务${skipped ? `（跳过已存在 ${skipped} 台）` : ''}`);
+          } catch (err) {
+            toast(`导入失败：${err.message || err}`);
+          }
+        };
+        reader.readAsText(f, 'utf-8');
+      });
+
+      // 套用同流转单上一台配置（绝不覆盖受理编号/任务ID/设备照）
+      $('#btnCopyFromPrevFlow').addEventListener('click', () => {
+        const peer = findPrevFlowPeer(draft);
+        if (!peer) {
+          toast('同流转单暂无已勾选的设备');
+          return;
+        }
+        draft.switches = Object.assign({}, DEFAULT_SWITCHES, peer.switches || {});
+        draft.floorStart = peer.floorStart || '';
+        draft.floorEnd = peer.floorEnd || '';
+        draft.missingFloors = peer.missingFloors || '';
+        draft.throughDoors = peer.throughDoors || '';
+        const fs = String(draft.floorStart || '');
+        floorStartNeg = fs.startsWith('-');
+        $('#inpFloorStart').value = floorStartNeg ? fs.slice(1) : fs;
+        $('#inpFloorEnd').value = draft.floorEnd;
+        $('#inpMissingFloors').value = draft.missingFloors;
+        $('#inpThroughDoors').value = draft.throughDoors;
+        renderFloorSection();
+        renderCoreTable();
+        renderSpecialAndOverrides();
+        renderPreview();
+        toast(`已套用 #${peer.taskSeq || '上一台'} 配置与楼层（保留本台受理编号/照片）`);
       });
 
       function triggerDownloadJson(content, filename) {
@@ -1970,26 +2181,38 @@
         } catch (e) {}
       }
 
-      // 导出 v2.2 JSON（自动打包 IndexedDB 中的压缩照片，同单位检验员照只存 1 份）
+      // 导出 v3 JSON（含 flowMeta + unitMeta + 压缩照片，同流转单检验员照只存 1 份）
       $('#btnExportJson').addEventListener('click', () => {
         if (!store.records.length) {
-          toast('列表为空，请先新增电梯');
+          toast('列表为空，请先新增或导入电梯');
           return;
         }
         const now = new Date();
         const pad = (n) => String(n).padStart(2, '0');
-        lastExportFilename = `电梯定检填表清单_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.json`;
+        lastExportFilename = `电梯定检回传包_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.json`;
 
+        const flowMetaExport = {};
         const unitMetaExport = {};
         let insCount = 0;
         let devCount = 0;
+        const flowSet = new Set(store.records.map((r) => r.flowNo).filter(Boolean));
+        flowSet.forEach((fn) => {
+          const meta = Object.assign({}, (store.flowMeta && store.flowMeta[fn]) || {});
+          const ins = photoCache[`flow:${fn}`] || (meta.companyName ? photoCache[`unit:${meta.companyName}`] : null);
+          if (ins && ins.dataUrl) {
+            meta.inspectorPhoto = ins.dataUrl;
+            insCount += 1;
+          }
+          flowMetaExport[fn] = meta;
+        });
+
         const unitSet = new Set(store.records.map((r) => r.projectName).filter(Boolean));
         unitSet.forEach((u) => {
           const meta = Object.assign({}, store.unitMeta[u] || {});
           const ins = photoCache[`unit:${u}`];
           if (ins && ins.dataUrl) {
             meta.inspectorPhoto = ins.dataUrl;
-            insCount += 1;
+            if (!store.records.some((r) => r.projectName === u && r.flowNo)) insCount += 1;
           }
           unitMetaExport[u] = meta;
         });
@@ -2005,22 +2228,26 @@
         });
 
         lastFullExportPayload = JSON.stringify({
-          schemaVersion: 2,
+          schemaVersion: 3,
+          type: 'field_return_pack',
           standard: 'TSG T7001-2023',
           hasPhotos: insCount > 0 || devCount > 0,
           exportedAt: now.toISOString(),
           count: store.records.length,
+          flowMeta: flowMetaExport,
           unitMeta: unitMetaExport,
           records: recordsWithPhotos
         });
 
         lastTextOnlyPayload = JSON.stringify({
-          schemaVersion: 2,
+          schemaVersion: 3,
+          type: 'field_return_pack',
           standard: 'TSG T7001-2023',
           hasPhotos: false,
           exportedAt: now.toISOString(),
           count: store.records.length,
-          unitMeta: store.unitMeta,
+          flowMeta: store.flowMeta || {},
+          unitMeta: store.unitMeta || {},
           records: store.records
         }, null, 2);
 
@@ -2060,7 +2287,7 @@
       $('#btnClearAll').addEventListener('click', async () => {
         if (!store.records.length) return;
         if (!confirm(`确定清空全部 ${store.records.length} 台记录及已拍照片吗？建议先导出 JSON！`)) return;
-        store = { records: [], unitMeta: {} };
+        store = { records: [], unitMeta: {}, flowMeta: {} };
         await PhotoDB.clear();
         saveStore();
         renderMain();

@@ -16,6 +16,7 @@
     DEFAULTS: 'defaultFields',
     APPENDIX_SETTINGS: 'appendixSettings',
     COMPANY_PROFILES: 'companyProfiles',
+    FLOW_PROFILES: 'flowProfiles',
     IMPORTED_RECORDS: 'importedRecords',
     LAST_APPENDIX_TABLES: 'lastAppendixTables'
   };
@@ -47,6 +48,7 @@
       parentTask: null
     },
     companyProfiles: {},
+    flowProfiles: {},
     importedRecords: [],
     matchedIndex: -1,
     matchInfo: null,
@@ -315,6 +317,44 @@
     return mergedCount;
   }
 
+  async function mergeImportedFlowMeta(flowMeta) {
+    if (!flowMeta || typeof flowMeta !== 'object') return 0;
+    let mergedCount = 0;
+    Object.keys(flowMeta).forEach((rawFlow) => {
+      const flowNo = String(rawFlow || '').trim();
+      const meta = flowMeta[rawFlow];
+      if (!flowNo || !meta || typeof meta !== 'object') return;
+      const mgr = String(meta.safetyManager || '').trim();
+      const inspectorPhoto = typeof meta.inspectorPhoto === 'string' && meta.inspectorPhoto.startsWith('data:image/')
+        ? meta.inspectorPhoto
+        : '';
+      const companyName = String(meta.companyName || '').trim();
+      if (!mgr && !inspectorPhoto && !companyName) return;
+      const prev = state.flowProfiles[flowNo] || {};
+      state.flowProfiles[flowNo] = {
+        flowNo,
+        companyName: companyName || prev.companyName || '',
+        safetyManager: mgr || prev.safetyManager || '',
+        inspectorPhoto: inspectorPhoto || prev.inspectorPhoto || '',
+        updatedAt: new Date().toISOString()
+      };
+      mergedCount += 1;
+    });
+    if (mergedCount > 0) {
+      await storageSet({ [STORAGE_KEYS.FLOW_PROFILES]: state.flowProfiles });
+    }
+    return mergedCount;
+  }
+
+  function getActiveFlowNo() {
+    const ctx = state.photos.parentTask;
+    if (ctx && ctx.flowNo) return ctx.flowNo;
+    if (state.matchedIndex >= 0 && state.importedRecords[state.matchedIndex]) {
+      return state.importedRecords[state.matchedIndex].flowNo || '';
+    }
+    return '';
+  }
+
   async function saveCompanyProfile(name, creditCode, safetyManager, silent = false) {
     const key = String(name || '').trim();
     if (!key) {
@@ -344,27 +384,31 @@
 
   function applyCompanyProfileIfEmpty(forceLog = false) {
     const companyName = getMetaValue('使用单位名称');
-    if (!companyName) return { filled: [] };
-    const profile = getCompanyProfile(companyName);
-    if (!profile) return { filled: [] };
+    const flowNo = getActiveFlowNo();
+    const flowProf = flowNo ? state.flowProfiles[flowNo] : null;
+    const compProf = companyName ? getCompanyProfile(companyName) : null;
+    if (!flowProf && !compProf) return { filled: [] };
 
     const filled = [];
     const curCredit = getMetaValue('统一社会信用代码');
     const curManager = getMetaValue('安全管理人员');
 
-    if (!curCredit && profile.creditCode) {
-      setMetaValue('统一社会信用代码', profile.creditCode);
+    const creditVal = (compProf && compProf.creditCode) || '';
+    const mgrVal = (flowProf && flowProf.safetyManager) || (compProf && compProf.safetyManager) || '';
+
+    if (!curCredit && creditVal) {
+      setMetaValue('统一社会信用代码', creditVal);
       filled.push('统一社会信用代码');
     }
-    if (!curManager && profile.safetyManager) {
-      setMetaValue('安全管理人员', profile.safetyManager);
+    if (!curManager && mgrVal) {
+      setMetaValue('安全管理人员', mgrVal);
       filled.push('安全管理人员');
     }
 
     if (filled.length > 0 && forceLog) {
-      showStatus(`已自动填充本单位记忆项：${filled.join('、')}`, 'success');
+      showStatus(`已自动填充记忆项：${filled.join('、')}`, 'success');
     }
-    return { filled, profile };
+    return { filled, profile: compProf || flowProf };
   }
 
   function bindCompanyAutoMemoryListeners() {
@@ -676,8 +720,20 @@
   }
 
   async function saveCompanyInspectorPhoto(companyName, dataUrl) {
+    const flowNo = getActiveFlowNo();
+    if (flowNo) {
+      const prevF = state.flowProfiles[flowNo] || {};
+      state.flowProfiles[flowNo] = {
+        flowNo,
+        companyName: prevF.companyName || String(companyName || '').trim(),
+        safetyManager: prevF.safetyManager || '',
+        inspectorPhoto: dataUrl || '',
+        updatedAt: new Date().toISOString()
+      };
+      await storageSet({ [STORAGE_KEYS.FLOW_PROFILES]: state.flowProfiles });
+    }
     const key = String(companyName || '').trim();
-    if (!key) return false;
+    if (!key) return Boolean(flowNo);
     const hit = findCompanyProfileEntry(key);
     const targetKey = hit && hit.exact ? hit.key : key;
     const prev = state.companyProfiles[targetKey] || {};
@@ -693,6 +749,12 @@
   }
 
   function syncInspectorPhotoFromCompany() {
+    const flowNo = getActiveFlowNo();
+    const flowProf = flowNo ? state.flowProfiles[flowNo] : null;
+    if (flowProf && flowProf.inspectorPhoto) {
+      state.photos.inspectorPhoto = flowProf.inspectorPhoto;
+      return;
+    }
     const profile = getCompanyProfile(state.pageInfo.companyName);
     state.photos.inspectorPhoto = (profile && profile.inspectorPhoto) || '';
   }
@@ -704,6 +766,7 @@
     } else {
       state.photos.parentTask = null;
     }
+    renderPageInfo();
     renderPhotoSection();
     return state.photos.parentTask;
   }
@@ -960,7 +1023,7 @@
     <div class="ta-panel">
       <div class="ta-header">
         <div>
-          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.2</span></div>
+          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.3</span></div>
           <div class="ta-subtitle" id="ta-hdr-device">读取设备信息中...</div>
         </div>
         <button type="button" class="ta-icon-btn" id="ta-collapse-btn">收起</button>
@@ -974,6 +1037,7 @@
             <span id="ta-company-badge" class="ta-badge ta-badge-gray">未记忆</span>
           </div>
           <div class="ta-meta-grid">
+            <div class="ta-meta-full">受理编号：<span class="ta-meta-val" id="ta-info-accept" style="color:#0f766e;">-</span></div>
             <div class="ta-meta-full">使用单位：<span class="ta-meta-val" id="ta-info-company">-</span></div>
             <div>登记证号：<span class="ta-meta-val" id="ta-info-cert">-</span></div>
             <div>产品编号：<span class="ta-meta-val" id="ta-info-prod">-</span></div>
@@ -1281,7 +1345,13 @@
   function renderPageInfo() {
     const info = state.pageInfo;
     const pred = state.prediction;
-    root.querySelector('#ta-hdr-device').textContent = info.unitNo || info.certNo || info.productNo || '未识别编号';
+    const ctx = state.photos.parentTask;
+    const acceptText = ctx && ctx.declareSeCode
+      ? `${ctx.declareSeCode}${ctx.flowNo ? ` (流转单 ${ctx.flowNo} · #${ctx.taskSeq})` : ''}`
+      : (ctx && ctx.declareSeListId ? `任务ID:${ctx.declareSeListId.slice(0, 8)}...` : '未识别(请从待办页进入)');
+    const accEl = root.querySelector('#ta-info-accept');
+    if (accEl) accEl.textContent = acceptText;
+    root.querySelector('#ta-hdr-device').textContent = (ctx && ctx.declareSeCode) || info.unitNo || info.certNo || info.productNo || '未识别编号';
     root.querySelector('#ta-info-company').textContent = info.companyName || '-';
     root.querySelector('#ta-info-cert').textContent = info.certNo || '-';
     root.querySelector('#ta-info-prod').textContent = info.productNo || '-';
@@ -1336,11 +1406,13 @@
 
   function formatRecordOptionLabel(r, i) {
     const parts = [];
-    if (r.projectName) parts.push(`[${r.projectName}]`);
-    parts.push(r.unitLabel || r.deviceId || `未命名#${i + 1}`);
+    if (r.taskSeq) parts.push(`#${r.taskSeq}`);
+    if (r.declareSeCode) parts.push(r.declareSeCode);
+    if (r.projectName) parts.push(r.projectName);
+    if (r.unitLabel && (!r.taskSeq || r.unitLabel !== `#${r.taskSeq}`)) parts.push(r.unitLabel);
     if (r.floorStart && r.floorEnd) parts.push(`${r.floorStart}~${r.floorEnd}`);
-    if (r.note) parts.push(r.note);
-    return parts.join(' ');
+    if (!parts.length) parts.push(r.deviceId || `未命名#${i + 1}`);
+    return parts.join(' · ');
   }
 
   function renderImportSection() {
@@ -1353,16 +1425,21 @@
       badge.className = 'ta-badge ta-badge-gray';
       badge.textContent = '未导入';
       wrap.style.display = 'none';
-      tip.textContent = '支持手机端「电梯定检清单」导出的 v2 JSON，自动导入安全员并按单位+梯号/编号匹配。';
+      tip.textContent = '支持手机端导出的 v3 JSON，优先按「任务ID / 15位受理编号」100% 精准匹配，并自动带入安全员与照片。';
       return;
     }
 
     wrap.style.display = 'block';
+    const ctx = state.photos.parentTask;
+    const pageFlow = (ctx && ctx.flowNo) || '';
     const pageCompany = state.pageInfo.companyName || '';
+    const flowGroup = [];
     const sameGroup = [];
     const otherGroup = [];
     state.importedRecords.forEach((r, i) => {
-      if (pageCompany && r.projectName && Rules.companiesMatch(r.projectName, pageCompany)) {
+      if (pageFlow && r.flowNo && r.flowNo === pageFlow) {
+        flowGroup.push({ r, i });
+      } else if (pageCompany && r.projectName && Rules.companiesMatch(r.projectName, pageCompany)) {
         sameGroup.push({ r, i });
       } else {
         otherGroup.push({ r, i });
@@ -1373,31 +1450,42 @@
       `<option value="${i}" ${i === state.matchedIndex ? 'selected' : ''}>${escapeHtml(formatRecordOptionLabel(r, i))}</option>`;
 
     let html = `<option value="-1">-- 手动选择已导入记录（共 ${state.importedRecords.length} 台）--</option>`;
+    if (flowGroup.length > 0) {
+      html += `<optgroup label="当前流转单 ${escapeHtml(pageFlow)}（${flowGroup.length} 台）">${flowGroup.map(optHtml).join('')}</optgroup>`;
+    }
     if (sameGroup.length > 0) {
       html += `<optgroup label="当前单位（${sameGroup.length} 台）">${sameGroup.map(optHtml).join('')}</optgroup>`;
     }
     if (otherGroup.length > 0) {
-      html += `<optgroup label="${sameGroup.length > 0 ? '其他单位' : '全部记录'}（${otherGroup.length} 台）">${otherGroup.map(optHtml).join('')}</optgroup>`;
+      html += `<optgroup label="${(flowGroup.length + sameGroup.length) > 0 ? '其他记录' : '全部记录'}（${otherGroup.length} 台）">${otherGroup.map(optHtml).join('')}</optgroup>`;
     }
     sel.innerHTML = html;
 
     if (state.matchInfo && state.matchedIndex >= 0) {
       const mType = state.matchInfo.matchType;
-      badge.className = mType === 'exact' ? 'ta-badge ta-badge-green' : 'ta-badge ta-badge-blue';
-      badge.textContent = mType === 'exact' ? '已精确匹配' : (mType === 'company_fuzzy' ? '同单位匹配' : '已模糊匹配');
+      const isStrong = mType === 'task_id' || mType === 'accept_code' || mType === 'exact';
+      badge.className = isStrong ? 'ta-badge ta-badge-green' : 'ta-badge ta-badge-blue';
+      badge.textContent =
+        mType === 'task_id' ? '任务ID精准匹配'
+        : mType === 'accept_code' ? '受理编号精准匹配'
+        : mType === 'exact' ? '编号精确匹配'
+        : mType === 'company_fuzzy' ? '同单/单位匹配'
+        : '已模糊匹配';
       const rec = state.matchInfo.record;
-      tip.textContent = `命中 [${state.matchInfo.matchedField}]：${state.matchInfo.matchedValue} → ${rec.unitLabel || rec.deviceId}`;
+      tip.textContent = `命中 [${state.matchInfo.matchedField}]：${state.matchInfo.matchedValue} → ${rec.declareSeCode || rec.unitLabel || rec.deviceId}`;
     } else if (state.matchedIndex >= 0) {
       const rec = state.importedRecords[state.matchedIndex];
       badge.className = 'ta-badge ta-badge-blue';
       badge.textContent = '已手动选择';
-      tip.textContent = `当前应用：${rec.projectName ? rec.projectName + ' · ' : ''}${rec.unitLabel || rec.deviceId}`;
+      tip.textContent = `当前应用：${rec.declareSeCode || rec.unitLabel || rec.deviceId}`;
     } else {
       badge.className = 'ta-badge ta-badge-amber';
       badge.textContent = '未匹配到当前梯';
-      tip.textContent = sameGroup.length > 0
-        ? `找到本单位 ${sameGroup.length} 台记录，请直接从下拉框顶部点选。`
-        : `已导入 ${state.importedRecords.length} 台记录，可从下拉框手动选择或核对编号。`;
+      tip.textContent = flowGroup.length > 0
+        ? `找到同流转单 ${flowGroup.length} 台记录，请直接从下拉框顶部选择。`
+        : sameGroup.length > 0
+          ? `找到本单位 ${sameGroup.length} 台记录，请直接从下拉框顶部选择。`
+          : `已导入 ${state.importedRecords.length} 台记录，可从下拉框手动选择。`;
     }
   }
 
@@ -1573,8 +1661,13 @@
       renderImportSection();
       return;
     }
+    const ctx = state.photos.parentTask;
     const matched = Rules.matchRecord(state.importedRecords, {
-      companyName: state.pageInfo.companyName,
+      declareSeListId: (ctx && ctx.declareSeListId) || '',
+      declareSeCode: (ctx && ctx.declareSeCode) || '',
+      flowNo: (ctx && ctx.flowNo) || '',
+      companyName: state.pageInfo.companyName || (ctx && ctx.companyName) || '',
+      regCode: state.pageInfo.regCode,
       certNo: state.pageInfo.certNo,
       productNo: state.pageInfo.productNo,
       unitNo: state.pageInfo.unitNo
@@ -1583,13 +1676,13 @@
       state.matchedIndex = matched.index;
       state.matchInfo = matched;
       applyRecordToState(matched.record);
-      const label = matched.record.unitLabel || matched.record.deviceId;
+      const label = matched.record.declareSeCode || matched.record.unitLabel || matched.record.deviceId;
       showStatus(`已自动匹配：${label}（${matched.matchedField}）`, 'success');
     } else {
       state.matchedIndex = -1;
       state.matchInfo = null;
       if (!silentIfNone) {
-        showStatus('未自动命中当前电梯，请从下拉列表选择（已将本单位置顶）', 'warn');
+        showStatus('未自动命中当前电梯，请从下拉列表选择（已将同流转单/本单位置顶）', 'warn');
       }
     }
     renderImportSection();
@@ -1640,15 +1733,18 @@
           const payload = Rules.parseImportedPayload(reader.result);
           state.importedRecords = payload.records;
           await storageSet({ [STORAGE_KEYS.IMPORTED_RECORDS]: payload.records });
+          const mergedFlow = await mergeImportedFlowMeta(payload.flowMeta);
           const merged = await mergeImportedUnitMeta(payload.unitMeta);
           applyPagePrediction();
+          await refreshParentTaskContext();
           const autoComp = applyCompanyProfileIfEmpty(false);
           syncInspectorPhotoFromCompany();
           renderPhotoSection();
           runAutoMatch(false);
-          if (merged > 0 || autoComp.filled.length > 0) {
+          if (mergedFlow > 0 || merged > 0 || autoComp.filled.length > 0) {
             const extra = [];
-            if (merged > 0) extra.push(`已导入 ${merged} 家单位安全员信息`);
+            if (mergedFlow > 0) extra.push(`已导入 ${mergedFlow} 张流转单共用信息`);
+            else if (merged > 0) extra.push(`已导入 ${merged} 家单位信息`);
             if (autoComp.filled.length > 0) extra.push(`已自动填充 ${autoComp.filled.join('、')}`);
             showStatus(`${root.querySelector('#ta-status').textContent}\n${extra.join('；')}`, 'success');
           }
@@ -1948,6 +2044,7 @@
       STORAGE_KEYS.DEFAULTS,
       STORAGE_KEYS.APPENDIX_SETTINGS,
       STORAGE_KEYS.COMPANY_PROFILES,
+      STORAGE_KEYS.FLOW_PROFILES,
       STORAGE_KEYS.IMPORTED_RECORDS
     ]);
 
@@ -1966,6 +2063,9 @@
     if (stored[STORAGE_KEYS.COMPANY_PROFILES] && typeof stored[STORAGE_KEYS.COMPANY_PROFILES] === 'object') {
       state.companyProfiles = stored[STORAGE_KEYS.COMPANY_PROFILES];
     }
+    if (stored[STORAGE_KEYS.FLOW_PROFILES] && typeof stored[STORAGE_KEYS.FLOW_PROFILES] === 'object') {
+      state.flowProfiles = stored[STORAGE_KEYS.FLOW_PROFILES];
+    }
     if (Array.isArray(stored[STORAGE_KEYS.IMPORTED_RECORDS])) {
       state.importedRecords = stored[STORAGE_KEYS.IMPORTED_RECORDS];
     }
@@ -1975,13 +2075,13 @@
     renderDefaultInputs();
     renderCompanySection();
     bindCompanyAutoMemoryListeners();
+    await refreshParentTaskContext();
     syncInspectorPhotoFromCompany();
     renderPhotoSection();
-    refreshParentTaskContext();
 
     const autoComp = applyCompanyProfileIfEmpty(false);
     if (autoComp.filled.length > 0) {
-      showStatus(`已自动填入本单位记忆项：${autoComp.filled.join('、')}`, 'success');
+      showStatus(`已自动填入记忆项：${autoComp.filled.join('、')}`, 'success');
     }
 
     runAutoMatch(true);
