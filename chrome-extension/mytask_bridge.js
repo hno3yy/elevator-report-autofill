@@ -36,6 +36,9 @@
       testBookNum: String(row.testBookNum || '').trim(),
       contactName: String(row.linkManDeclareForm || '').trim(),
       contactPhone: String(row.linkManPhoneDeclareForm || '').trim(),
+      seType: String(row.seType || '').trim(),
+      examineType: String(row.examineType || '').trim(),
+      recordId: String(row.recordId || '').trim(),
       taskNodeName: String(row.taskNodeName || '').trim()
     };
   }
@@ -278,21 +281,175 @@
     };
   }
 
-  window.addEventListener('message', function (event) {
+  function makeUuid() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+      return window.crypto.randomUUID().replace(/-/g, '');
+    }
+    return 'xxxxxxxxxxxx4xxxyxxxxxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+
+  function getAuthContext() {
+    let token = '';
+    try {
+      const raw = window.localStorage && window.localStorage.getItem('pro__Access-Token');
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          token = String((parsed && parsed.value) || '').trim();
+        } catch {
+          token = String(raw).trim();
+        }
+      }
+    } catch {}
+    if (!token) {
+      try {
+        const vm = findMyTaskVm();
+        if (vm && vm.$ls && typeof vm.$ls.get === 'function') {
+          token = String(vm.$ls.get('Access-Token') || '').trim();
+        }
+      } catch {}
+    }
+    const cfg = window._CONFIG || {};
+    const rawDomain = String(cfg.domianURL || cfg.domainURL || window.location.origin || '').trim();
+    const apiBase = rawDomain.replace(/\/+$/, '');
+    const contextPath = String(cfg.contextPath || '').replace(/\/+$/, '');
+    return { token, apiBase, contextPath };
+  }
+
+  async function apiGetJson(url, token) {
+    const resp = await fetch(url, {
+      method: 'GET',
+      credentials: 'include',
+      headers: {
+        'X-Access-Token': token
+      }
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return resp.json();
+  }
+
+  function pickBestRecordTemplate(list) {
+    if (!Array.isArray(list) || !list.length) return null;
+    const score = (item) => {
+      const name = String((item && item.reportModalName) || '');
+      let s = 0;
+      if (name.includes('原始记录')) s += 100;
+      if (name.includes('定期')) s += 40;
+      if (name.includes('曳引')) s += 20;
+      if (name.includes('乘客') || name.includes('电梯')) s += 10;
+      return s;
+    };
+    let best = list[0];
+    let bestScore = score(best);
+    for (let i = 1; i < list.length; i++) {
+      const sc = score(list[i]);
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = list[i];
+      }
+    }
+    return best;
+  }
+
+  async function resolveTaskEditUrl(task) {
+    if (!task || !task.declareSeListId) {
+      return { ok: false, message: '缺少任务ID (declareSeListId)' };
+    }
+    const { token, apiBase, contextPath } = getAuthContext();
+    if (!token) {
+      return { ok: false, message: '未读取到登录 token，请确认已登录平台' };
+    }
+    const id = encodeURIComponent(String(task.declareSeListId));
+
+    // 1. 查询已有原始记录模板
+    let reportModalId = '';
+    try {
+      const recRes = await apiGetJson(`${apiBase}/report/reportInfoTree/getRecordByDeclareSeListId?declareSeListId=${id}`, token);
+      if (recRes && recRes.success && recRes.result && recRes.result.reportModalId) {
+        reportModalId = String(recRes.result.reportModalId);
+      }
+    } catch {}
+
+    // 2. 若未创建过原始记录，自动查询可用模板
+    if (!reportModalId && task.seType && task.examineType) {
+      try {
+        const dicRes = await apiGetJson(
+          `${apiBase}/app/queryRecordDic?seType=${encodeURIComponent(task.seType)}&examType=${encodeURIComponent(task.examineType)}&declareSeListId=${id}`,
+          token
+        );
+        if (dicRes && dicRes.success && Array.isArray(dicRes.result) && dicRes.result.length > 0) {
+          const picked = pickBestRecordTemplate(dicRes.result);
+          if (picked && picked.id) reportModalId = String(picked.id);
+        }
+      } catch {}
+    }
+
+    if (!reportModalId) {
+      return { ok: false, message: '未找到原始记录模板（请先在“办理”中确认该任务已生成原始记录）' };
+    }
+
+    // 3. 初始化/读取原始记录树
+    const treeRes = await apiGetJson(
+      `${apiBase}/report/reportInfoTree/initReportTree?declareSeListId=${id}&reportModalId=${encodeURIComponent(reportModalId)}&treeType=record`,
+      token
+    );
+    if (!treeRes || !treeRes.success || !Array.isArray(treeRes.result) || !treeRes.result[0] || !Array.isArray(treeRes.result[0].children) || !treeRes.result[0].children.length) {
+      return { ok: false, message: (treeRes && treeRes.message) || '初始化原始记录树失败' };
+    }
+    const children = treeRes.result[0].children;
+    const mainNode = children.find((c) => c && String(c.type) === '0') || children[0];
+
+    // 4. 校验并获取 docId
+    const chkRes = await apiGetJson(
+      `${apiBase}/report/reportInfoContent/checkContent?reportInfoTreeId=${encodeURIComponent(mainNode.id)}&reportModalListId=${encodeURIComponent(mainNode.reportModalListId || '')}`,
+      token
+    );
+    if (!chkRes || !chkRes.success || !chkRes.result) {
+      return { ok: false, message: (chkRes && chkRes.message) || '校验原始记录编辑权限失败' };
+    }
+    const info = chkRes.result;
+    if (!info.ifCanEditReport || !info.id) {
+      return { ok: false, message: '当前任务不可编辑原始记录（可能为只读或离线PDF）' };
+    }
+
+    const docId = String(info.id);
+    const editUrl = `${contextPath}/x-report/edit?id=${encodeURIComponent(docId)}&__token__=${encodeURIComponent(token)}&__dataDocContent__=content&uuid=${makeUuid()}`;
+    return { ok: true, docId, editUrl };
+  }
+
+  window.addEventListener('message', async function (event) {
     if (event.source !== window) return;
     const msg = event.data;
-    if (!msg || msg.source !== 'taian-mytask-helper' || msg.action !== 'inspectTasks') return;
+    if (!msg || msg.source !== 'taian-mytask-helper') return;
+
+    const reply = (ok, detail) => {
+      window.postMessage(
+        { source: 'taian-mytask-bridge', reqId: msg.reqId, ok, detail },
+        '*'
+      );
+    };
+
     try {
-      const result = inspectTasks();
-      window.postMessage(
-        { source: 'taian-mytask-bridge', reqId: msg.reqId, ok: true, detail: result },
-        '*'
-      );
+      if (msg.action === 'inspectTasks') {
+        reply(true, inspectTasks());
+      } else if (msg.action === 'resolveTaskEditUrl') {
+        const r = await resolveTaskEditUrl(msg.task);
+        reply(Boolean(r && r.ok), r);
+      } else if (msg.action === 'refreshMyTaskTable') {
+        const vm = findMyTaskVm();
+        if (vm && typeof vm.loadData === 'function') {
+          vm.loadData();
+          reply(true, 'refreshed');
+        } else {
+          reply(false, 'loadData not found');
+        }
+      }
     } catch (err) {
-      window.postMessage(
-        { source: 'taian-mytask-bridge', reqId: msg.reqId, ok: false, detail: err.message || String(err) },
-        '*'
-      );
+      reply(false, err && err.message ? err.message : String(err));
     }
   });
 })();

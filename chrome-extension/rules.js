@@ -7,6 +7,9 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
+  const OLD_INSTRUMENT_PRESET = '组编号：TG193游标卡尺,TJ59便携式测距仪,TD132对讲机,TG145钢卷尺,TG157钢直尺,TG169塞尺,TD122数字式钳形万用表。';
+  const DEFAULT_INSTRUMENT_PRESET = '组编号：TG193游标卡尺,TJ59便携式测距仪,TD132对讲机,TG145钢卷尺,TG157钢直尺,TG169塞尺,TD122数字式钳形万用表,TG082温湿度计。';
+
   const DEFAULT_SWITCHES = {
     over15Years: false,
     needBrake125: false,
@@ -84,6 +87,7 @@
       '[JYJG-1.2.4.3-1]',
       '[JYJG-1.2.5.2-包-2]',
       '[JYJG-1.2.5.2-包-3]',
+      '[JYJG-1.2.6.6-3]',
       '[JYJG-1.2.6.9]',
       '[JYJG-1.2.7.7-2]',
       '[JYJG-1.3.7-3]'
@@ -203,6 +207,22 @@
 
   function isFreightDevice(deviceType) {
     return /货|杂物/.test(String(deviceType || ''));
+  }
+
+  function predictAgeSwitches(ageYears) {
+    const n = Number(ageYears);
+    if (!Number.isFinite(n) || n < 0) return null;
+    const yr = Math.floor(n);
+    return {
+      over15Years: yr >= 15,
+      needBrake125: yr >= 18 && (yr - 18) % 6 === 0
+    };
+  }
+
+  function normalizeRatedLoad(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return '';
+    return text.replace(/^(.+?)(?:\s*kg){2,}$/i, '$1kg');
   }
 
   function predictFromPageInfo({ mfgDateStr, deviceType, referenceDate } = {}) {
@@ -683,6 +703,9 @@
       const productNo = String(item.productNo || '').trim();
       const note = String(item.note || item.remark || '').trim();
       const mfgYear = item.mfgYear !== undefined && item.mfgYear !== '' ? String(item.mfgYear).trim() : '';
+      const elevatorAgeYears = item.elevatorAgeYears !== undefined && item.elevatorAgeYears !== null && String(item.elevatorAgeYears).trim() !== ''
+        ? String(item.elevatorAgeYears).trim()
+        : '';
 
       const rawSwitches = item.switches && typeof item.switches === 'object' ? item.switches : item;
       const switches = normalizeSwitches(rawSwitches);
@@ -691,6 +714,15 @@
       const overrides = {};
       ['forceOver15', 'forceBrake125', 'forceNode1', 'isNew2023'].forEach((k) => {
         if (rawOverrides[k] !== undefined) overrides[k] = Boolean(rawOverrides[k]);
+      });
+
+      const rawNodeOverrides = item.nodeOverrides && typeof item.nodeOverrides === 'object' ? item.nodeOverrides : {};
+      const nodeOverrides = {};
+      ['over15Years', 'needBrake125', 'node1_old95', 'node2_before2017', 'node3_before2024'].forEach((k) => {
+        const val = rawNodeOverrides[k];
+        if (val === true || val === false || val === 'auto') {
+          nodeOverrides[k] = val;
+        }
       });
 
       const floorStart = item.floorStart !== undefined && item.floorStart !== null ? String(item.floorStart).trim() : '';
@@ -707,22 +739,38 @@
         ? item.inspectorPhoto
         : '';
 
-      if (flowNo && (item.safetyManager || inlineInspectorPhoto || projectName)) {
+      const itemCredit = String(item.creditCode || '').trim();
+      const itemMaintUnit = String(item.maintUnit || '').trim();
+      const itemMaintPhone = String(item.maintPhone || '').trim();
+      const itemContactName = String(item.contactName || '').trim();
+      const itemContactPhone = String(item.contactPhone || '').trim();
+
+      if (flowNo && (item.safetyManager || inlineInspectorPhoto || projectName || itemCredit || itemMaintUnit || itemMaintPhone)) {
         if (!flowMeta[flowNo]) flowMeta[flowNo] = { flowNo, companyName: projectName };
         if (projectName && !flowMeta[flowNo].companyName) flowMeta[flowNo].companyName = projectName;
         if (item.safetyManager && !flowMeta[flowNo].safetyManager) {
           flowMeta[flowNo].safetyManager = String(item.safetyManager).trim();
         }
+        if (itemCredit && !flowMeta[flowNo].creditCode) flowMeta[flowNo].creditCode = itemCredit;
+        if (itemMaintUnit && !flowMeta[flowNo].maintUnit) flowMeta[flowNo].maintUnit = itemMaintUnit;
+        if (itemMaintPhone && !flowMeta[flowNo].maintPhone) flowMeta[flowNo].maintPhone = itemMaintPhone;
+        if (itemContactName && !flowMeta[flowNo].contactName) flowMeta[flowNo].contactName = itemContactName;
+        if (itemContactPhone && !flowMeta[flowNo].contactPhone) flowMeta[flowNo].contactPhone = itemContactPhone;
         if (inlineInspectorPhoto && !flowMeta[flowNo].inspectorPhoto) {
           flowMeta[flowNo].inspectorPhoto = inlineInspectorPhoto;
         }
       }
 
-      if (projectName && (item.safetyManager || inlineInspectorPhoto)) {
+      if (projectName && (item.safetyManager || inlineInspectorPhoto || itemCredit || itemMaintUnit || itemMaintPhone)) {
         if (!unitMeta[projectName]) unitMeta[projectName] = {};
         if (item.safetyManager && !unitMeta[projectName].safetyManager) {
           unitMeta[projectName].safetyManager = String(item.safetyManager).trim();
         }
+        if (itemCredit && !unitMeta[projectName].creditCode) unitMeta[projectName].creditCode = itemCredit;
+        if (itemMaintUnit && !unitMeta[projectName].maintUnit) unitMeta[projectName].maintUnit = itemMaintUnit;
+        if (itemMaintPhone && !unitMeta[projectName].maintPhone) unitMeta[projectName].maintPhone = itemMaintPhone;
+        if (itemContactName && !unitMeta[projectName].contactName) unitMeta[projectName].contactName = itemContactName;
+        if (itemContactPhone && !unitMeta[projectName].contactPhone) unitMeta[projectName].contactPhone = itemContactPhone;
         if (inlineInspectorPhoto && !unitMeta[projectName].inspectorPhoto) {
           unitMeta[projectName].inspectorPhoto = inlineInspectorPhoto;
         }
@@ -746,6 +794,7 @@
         testBookNum: String(item.testBookNum || '').trim(),
         note,
         mfgYear,
+        elevatorAgeYears,
         floorStart,
         floorEnd,
         missingFloors,
@@ -754,6 +803,7 @@
         checked: item.checked !== undefined ? Boolean(item.checked) : true,
         switches,
         overrides,
+        nodeOverrides,
         savedAt: item.savedAt || ''
       };
     });
@@ -1092,6 +1142,8 @@
   }
 
   return {
+    OLD_INSTRUMENT_PRESET,
+    DEFAULT_INSTRUMENT_PRESET,
     DEFAULT_SWITCHES,
     DEFAULT_APPENDIX_SETTINGS,
     DASH_RULES,
@@ -1100,6 +1152,8 @@
     APPENDIX2_COL_IDS,
     parseMfgDate,
     isFreightDevice,
+    predictAgeSwitches,
+    normalizeRatedLoad,
     predictFromPageInfo,
     normalizeSwitches,
     computeDashMetaList,

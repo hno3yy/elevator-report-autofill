@@ -792,6 +792,20 @@
             <input type="text" id="inpSafetyMgr" placeholder="填入后电脑插件会自动填进红框" autocomplete="off" />
           </div>
           <div class="field">
+            <div class="field-label"><span>统一社会信用代码（选填，同单位只填一次）</span></div>
+            <input type="text" id="inpCreditCode" placeholder="如 91370900XXXXXXXXXX（可留空回电脑填）" autocomplete="off" />
+          </div>
+          <div class="field" style="display:grid;grid-template-columns:1.2fr 1fr;gap:8px;">
+            <div>
+              <div class="field-label"><span>维保单位（选填）</span></div>
+              <input type="text" id="inpMaintUnit" placeholder="默认留空不覆盖" autocomplete="off" />
+            </div>
+            <div>
+              <div class="field-label"><span>维保电话（选填）</span></div>
+              <input type="tel" id="inpMaintPhone" placeholder="电话" autocomplete="off" />
+            </div>
+          </div>
+          <div class="field">
             <div class="field-label"><span>本单位检验人员合照（同单位共用 1 张）</span><span id="editorInsSize" style="font-weight:500;"></span></div>
             <div class="photo-row">
               <div class="photo-thumb" id="editorInsThumb">未拍照</div>
@@ -883,12 +897,27 @@
           <div class="chip-wrap" id="specialChips" style="margin-top:0;"></div>
         </section>
 
-        <!-- 5. 时间/规范例外覆盖（默认不选） -->
+        <!-- 5. 梯龄（按监检日期）与规范节点 -->
         <section class="card">
           <div class="card-title">
-            <span>例外覆盖（默认由电脑读制造日期自动算）</span>
+            <span>梯龄（按监检日期）与规范节点</span>
+            <span class="card-sub">留空=电脑自动算</span>
           </div>
-          <div class="chip-wrap" id="overrideChips" style="margin-top:0;"></div>
+          <div class="field" style="margin-bottom:8px;">
+            <div class="field-label"><span>第几年（按监检日期判断，优先于制造日期）</span></div>
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+              <input type="number" id="inpAgeYears" min="0" max="80" inputmode="numeric" placeholder="如 15、18、24（留空自动）" style="flex:1;height:40px;" />
+              <span style="font-size:13px;color:#475569;font-weight:600;">年</span>
+            </div>
+            <div class="chip-wrap" style="margin-top:0;">
+              <button type="button" class="chip" data-qage="10">&lt;15年(10)</button>
+              <button type="button" class="chip" data-qage="15">满15年</button>
+              <button type="button" class="chip" data-qage="18">第18年</button>
+              <button type="button" class="chip" data-qage="24">第24年</button>
+              <button type="button" class="chip" data-qage="">清空自动</button>
+            </div>
+          </div>
+          <div id="nodeOverrideTable"></div>
         </section>
 
         <!-- 6. 备注 -->
@@ -915,6 +944,11 @@
       <div class="modal">
         <h3 id="mgrModalTitle">编辑单位共用信息</h3>
         <input type="text" id="inpMgrModal" placeholder="输入安全管理人员姓名" />
+        <input type="text" id="inpCreditCodeModal" placeholder="统一社会信用代码（选填，同单位只填一次）" />
+        <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:8px;">
+          <input type="text" id="inpMaintUnitModal" placeholder="维保单位（选填）" />
+          <input type="tel" id="inpMaintPhoneModal" placeholder="维保电话（选填）" />
+        </div>
         <div class="photo-row">
           <div class="photo-thumb" id="modalInsThumb">未拍照</div>
           <div style="flex:1;min-width:0;">
@@ -937,7 +971,7 @@
     <!-- ==================== 弹窗：导出 JSON ==================== -->
     <div id="exportModal" class="modal-mask hidden">
       <div class="modal">
-        <h3>已生成填表 JSON（v2.2）</h3>
+        <h3>已生成填表 JSON（v2.5）</h3>
         <div id="exportSummary" style="font-size:12px;color:#0f766e;font-weight:600;"></div>
         <textarea id="exportTextarea" readonly></textarea>
         <div class="modal-btns">
@@ -1080,11 +1114,60 @@
         { key: 'hasBypassOverride', label: '老梯有旁路' }
       ];
 
-      const OVERRIDE_ITEMS = [
-        { key: 'forceOver15', label: '强制超15年' },
-        { key: 'forceBrake125', label: '需做125%制动' },
-        { key: 'forceNode1', label: '95前老旧梯(节点1)' },
-        { key: 'isNew2023', label: '焕新/23新规梯' }
+      const DEFAULT_NODE_OVERRIDES = {
+        over15Years: 'auto',
+        needBrake125: 'auto',
+        node1_old95: 'auto',
+        node2_before2017: 'auto',
+        node3_before2024: 'auto'
+      };
+
+      const NODE_OVERRIDE_ROWS = [
+        {
+          label: '超15年',
+          key: 'over15Years',
+          options: [
+            { value: 'auto', label: '自动' },
+            { value: true, label: '超15年' },
+            { value: false, label: '未超15' }
+          ]
+        },
+        {
+          label: '125%制动',
+          key: 'needBrake125',
+          options: [
+            { value: 'auto', label: '自动' },
+            { value: true, label: '需做' },
+            { value: false, label: '不做' }
+          ]
+        },
+        {
+          label: '节点1(95前)',
+          key: 'node1_old95',
+          options: [
+            { value: 'auto', label: '自动' },
+            { value: true, label: '95前(-)' },
+            { value: false, label: '正常(√)' }
+          ]
+        },
+        {
+          label: '节点2(17单)',
+          key: 'node2_before2017',
+          options: [
+            { value: 'auto', label: '自动' },
+            { value: true, label: '17前(-)' },
+            { value: false, label: '17后(√)' }
+          ]
+        },
+        {
+          label: '节点3(24.4)',
+          key: 'node3_before2024',
+          options: [
+            { value: 'auto', label: '自动' },
+            { value: true, label: '24前(-)' },
+            { value: false, label: '24后(√)' }
+          ]
+        }
       ];
 
       let store = { records: [], unitMeta: {}, flowMeta: {} };
@@ -1403,10 +1486,22 @@
         if (sw.pitAccessible) tags.push({ t: '底坑有空间', c: '' });
         if (sw.hasBypassOverride) tags.push({ t: '老梯有旁路', c: '' });
 
-        if (ov.forceOver15) tags.push({ t: '强制超15年', c: 'tag-warn' });
-        if (ov.forceBrake125) tags.push({ t: '需做125%', c: 'tag-warn' });
-        if (ov.forceNode1) tags.push({ t: '95前老旧梯', c: 'tag-warn' });
-        if (ov.isNew2023) tags.push({ t: '23新规梯', c: 'tag-teal' });
+        const ov = rec.overrides || {};
+        const nov = rec.nodeOverrides || {};
+        if (rec.elevatorAgeYears !== undefined && rec.elevatorAgeYears !== '') {
+          tags.push({ t: `第${rec.elevatorAgeYears}年`, c: Number(rec.elevatorAgeYears) >= 15 ? 'tag-warn' : 'tag-teal' });
+        }
+        if (nov.over15Years === true || (!('over15Years' in nov) && ov.forceOver15)) tags.push({ t: '超15年', c: 'tag-warn' });
+        else if (nov.over15Years === false) tags.push({ t: '未超15', c: 'tag-teal' });
+        if (nov.needBrake125 === true || (!('needBrake125' in nov) && ov.forceBrake125)) tags.push({ t: '需做125%', c: 'tag-warn' });
+        else if (nov.needBrake125 === false) tags.push({ t: '不做125%', c: '' });
+        if (nov.node1_old95 === true || (!('node1_old95' in nov) && ov.forceNode1)) tags.push({ t: '95前(-)', c: 'tag-warn' });
+        else if (nov.node1_old95 === false) tags.push({ t: '节点1√', c: 'tag-teal' });
+        if (nov.node2_before2017 === true) tags.push({ t: '17前(-)', c: 'tag-warn' });
+        else if (nov.node2_before2017 === false) tags.push({ t: '17后√', c: 'tag-teal' });
+        if (nov.node3_before2024 === true) tags.push({ t: '24前(-)', c: 'tag-warn' });
+        else if (nov.node3_before2024 === false) tags.push({ t: '24后√', c: 'tag-teal' });
+        if (ov.isNew2023 && nov.node3_before2024 === undefined) tags.push({ t: '23新规梯', c: 'tag-teal' });
         return tags;
       }
 
@@ -1438,7 +1533,12 @@
           const { flowNo, unitName, items } = grp;
           items.sort((a, b) => String(a.taskSeq || 'zzz').localeCompare(String(b.taskSeq || 'zzz')));
           const meta = getSharedMeta(flowNo, unitName);
-          const mgrText = meta.safetyManager ? `安全员：${esc(meta.safetyManager)}` : '未填安全员';
+          const mgrParts = [
+            meta.safetyManager ? `安全员:${esc(meta.safetyManager)}` : '未填安全员',
+            meta.creditCode ? '信用码✓' : '',
+            meta.maintUnit ? `维保:${esc(meta.maintUnit)}` : ''
+          ].filter(Boolean);
+          const mgrText = mgrParts.join(' · ');
           const photoKey = getSharedPhotoKey(flowNo, unitName);
           const insEntry = photoCache[photoKey];
           const insThumbHtml = insEntry && insEntry.dataUrl
@@ -1509,6 +1609,9 @@
             $('#mgrModalTitle').textContent = `${label} · 安全员与合照`;
             const meta = getSharedMeta(mgrTargetFlowNo, mgrTargetUnit);
             $('#inpMgrModal').value = meta.safetyManager || '';
+            $('#inpCreditCodeModal').value = meta.creditCode || '';
+            $('#inpMaintUnitModal').value = meta.maintUnit || '';
+            $('#inpMaintPhoneModal').value = meta.maintPhone || '';
             const pKey = getSharedPhotoKey(mgrTargetFlowNo, mgrTargetUnit);
             const ins = photoCache[pKey];
             modalInsPhoto = ins ? ins.dataUrl : '';
@@ -1560,6 +1663,8 @@
           throughDoors: '',
           switches: Object.assign({}, DEFAULT_SWITCHES),
           overrides: {},
+          elevatorAgeYears: '',
+          nodeOverrides: Object.assign({}, DEFAULT_NODE_OVERRIDES),
           note: '',
           savedAt: ''
         };
@@ -1575,6 +1680,17 @@
           draft = JSON.parse(JSON.stringify(source));
           draft.switches = Object.assign({}, DEFAULT_SWITCHES, draft.switches || {});
           draft.overrides = Object.assign({}, draft.overrides || {});
+          draft.elevatorAgeYears = draft.elevatorAgeYears !== undefined && draft.elevatorAgeYears !== null ? String(draft.elevatorAgeYears) : '';
+          draft.nodeOverrides = Object.assign({}, DEFAULT_NODE_OVERRIDES, draft.nodeOverrides || {});
+          // 兼容旧版 overrides
+          if (draft.overrides.isNew2023) {
+            if (draft.nodeOverrides.node1_old95 === 'auto') draft.nodeOverrides.node1_old95 = false;
+            if (draft.nodeOverrides.node2_before2017 === 'auto') draft.nodeOverrides.node2_before2017 = false;
+            if (draft.nodeOverrides.node3_before2024 === 'auto') draft.nodeOverrides.node3_before2024 = false;
+          }
+          if (draft.overrides.forceOver15 && draft.nodeOverrides.over15Years === 'auto') draft.nodeOverrides.over15Years = true;
+          if (draft.overrides.forceBrake125 && draft.nodeOverrides.needBrake125 === 'auto') draft.nodeOverrides.needBrake125 = true;
+          if (draft.overrides.forceNode1 && draft.nodeOverrides.node1_old95 === 'auto') draft.nodeOverrides.node1_old95 = true;
           $('#editorTitle').textContent = '编辑直梯';
         } else if (mode === 'copy' && source) {
           draft = createBlankDraft(source.projectName || '');
@@ -1582,6 +1698,8 @@
           draft.floorEnd = source.floorEnd || '';
           draft.missingFloors = source.missingFloors || '';
           draft.throughDoors = source.throughDoors || '';
+          draft.elevatorAgeYears = source.elevatorAgeYears !== undefined && source.elevatorAgeYears !== null ? String(source.elevatorAgeYears) : '';
+          draft.nodeOverrides = Object.assign({}, DEFAULT_NODE_OVERRIDES, source.nodeOverrides || {});
           draft.switches = Object.assign({}, DEFAULT_SWITCHES, source.switches || {});
           $('#editorTitle').textContent = '复制配置新增';
           $('#copyBanner').classList.remove('hidden');
@@ -1608,7 +1726,12 @@
         $('#inpUnitLabel').value = draft.unitLabel || '';
         $('#inpNote').value = draft.note || '';
         const meta = getSharedMeta(draft.flowNo || '', draft.projectName);
-        $('#inpSafetyMgr').value = meta.safetyManager || '';
+        const unitM = (draft.projectName && store.unitMeta && store.unitMeta[draft.projectName]) || {};
+        $('#inpSafetyMgr').value = meta.safetyManager || unitM.safetyManager || '';
+        $('#inpCreditCode').value = meta.creditCode || unitM.creditCode || '';
+        $('#inpMaintUnit').value = meta.maintUnit || unitM.maintUnit || '';
+        $('#inpMaintPhone').value = meta.maintPhone || unitM.maintPhone || '';
+        $('#inpAgeYears').value = draft.elevatorAgeYears !== undefined ? String(draft.elevatorAgeYears) : '';
 
         const infoCard = $('#presyncInfoCard');
         const copyPrevBtn = $('#btnCopyFromPrevFlow');
@@ -1787,15 +1910,32 @@
           });
         });
 
-        const ov = $('#overrideChips');
-        ov.innerHTML = OVERRIDE_ITEMS.map((item) => {
-          const active = Boolean(draft.overrides[item.key]);
-          return `<button type="button" class="chip warn ${active ? 'active' : ''}" data-ov="${item.key}">${esc(item.label)}</button>`;
-        }).join('');
-        ov.querySelectorAll('[data-ov]').forEach((btn) => {
+        if (!draft.nodeOverrides) draft.nodeOverrides = Object.assign({}, DEFAULT_NODE_OVERRIDES);
+        const curAge = $('#inpAgeYears').value.trim();
+        draft.elevatorAgeYears = curAge;
+        document.querySelectorAll('[data-qage]').forEach((btn) => {
+          btn.classList.toggle('active', btn.getAttribute('data-qage') === curAge);
+        });
+
+        const ov = $('#nodeOverrideTable');
+        ov.innerHTML = NODE_OVERRIDE_ROWS.map((row) => `
+          <div class="table-row">
+            <div class="row-label">${esc(row.label)}</div>
+            <div class="row-btns cols-3">
+              ${row.options.map((opt) => {
+                const active = draft.nodeOverrides[row.key] === opt.value;
+                return `<button type="button" class="opt-btn ${active ? 'active' : ''}" data-nov="${row.key}" data-val="${esc(String(opt.value))}">${esc(opt.label)}</button>`;
+              }).join('')}
+            </div>
+          </div>`).join('');
+        ov.querySelectorAll('[data-nov]').forEach((btn) => {
           btn.addEventListener('click', () => {
-            const key = btn.getAttribute('data-ov');
-            draft.overrides[key] = !draft.overrides[key];
+            const key = btn.getAttribute('data-nov');
+            const raw = btn.getAttribute('data-val');
+            let val = 'auto';
+            if (raw === 'true') val = true;
+            else if (raw === 'false') val = false;
+            draft.nodeOverrides[key] = val;
             renderSpecialAndOverrides();
             renderPreview();
           });
@@ -1834,17 +1974,30 @@
         }
 
         const mgr = $('#inpSafetyMgr').value.trim();
-        if (mgr) {
+        const credit = $('#inpCreditCode').value.trim();
+        const maintUnit = $('#inpMaintUnit').value.trim();
+        const maintPhone = $('#inpMaintPhone').value.trim();
+        if (mgr || credit || maintUnit || maintPhone) {
           if (draft.flowNo) {
             if (!store.flowMeta) store.flowMeta = {};
             if (!store.flowMeta[draft.flowNo]) store.flowMeta[draft.flowNo] = { flowNo: draft.flowNo, companyName: draft.projectName };
-            store.flowMeta[draft.flowNo].safetyManager = mgr;
+            if (mgr) store.flowMeta[draft.flowNo].safetyManager = mgr;
+            if (credit) store.flowMeta[draft.flowNo].creditCode = credit;
+            if (maintUnit) store.flowMeta[draft.flowNo].maintUnit = maintUnit;
+            if (maintPhone) store.flowMeta[draft.flowNo].maintPhone = maintPhone;
           }
           if (!store.unitMeta[draft.projectName]) store.unitMeta[draft.projectName] = {};
-          store.unitMeta[draft.projectName].safetyManager = mgr;
+          if (mgr) store.unitMeta[draft.projectName].safetyManager = mgr;
+          if (credit) store.unitMeta[draft.projectName].creditCode = credit;
+          if (maintUnit) store.unitMeta[draft.projectName].maintUnit = maintUnit;
+          if (maintPhone) store.unitMeta[draft.projectName].maintPhone = maintPhone;
         }
 
         const rec = JSON.parse(JSON.stringify(draft));
+        rec.elevatorAgeYears = $('#inpAgeYears').value.trim();
+        rec.nodeOverrides = Object.assign({}, DEFAULT_NODE_OVERRIDES, draft.nodeOverrides || {});
+        // 清理已迁移到 nodeOverrides 的旧字段冲突
+        rec.overrides = {};
         rec.deviceId = rec.declareSeCode || rec.unitLabel;
         rec.checked = true;
         if (rec.switches.machineRoom === 'mrl') {
@@ -2042,14 +2195,23 @@
       $('#btnCancelMgr').addEventListener('click', () => $('#mgrModal').classList.add('hidden'));
       $('#btnSaveMgr').addEventListener('click', async () => {
         const val = $('#inpMgrModal').value.trim();
+        const credit = $('#inpCreditCodeModal').value.trim();
+        const maintUnit = $('#inpMaintUnitModal').value.trim();
+        const maintPhone = $('#inpMaintPhoneModal').value.trim();
         if (mgrTargetFlowNo) {
           if (!store.flowMeta) store.flowMeta = {};
           if (!store.flowMeta[mgrTargetFlowNo]) store.flowMeta[mgrTargetFlowNo] = { flowNo: mgrTargetFlowNo, companyName: mgrTargetUnit };
           store.flowMeta[mgrTargetFlowNo].safetyManager = val;
+          store.flowMeta[mgrTargetFlowNo].creditCode = credit;
+          store.flowMeta[mgrTargetFlowNo].maintUnit = maintUnit;
+          store.flowMeta[mgrTargetFlowNo].maintPhone = maintPhone;
         }
         if (mgrTargetUnit) {
           if (!store.unitMeta[mgrTargetUnit]) store.unitMeta[mgrTargetUnit] = {};
           store.unitMeta[mgrTargetUnit].safetyManager = val;
+          store.unitMeta[mgrTargetUnit].creditCode = credit;
+          store.unitMeta[mgrTargetUnit].maintUnit = maintUnit;
+          store.unitMeta[mgrTargetUnit].maintPhone = maintPhone;
         }
         const pKey = getSharedPhotoKey(mgrTargetFlowNo, mgrTargetUnit);
         if (modalInsPhoto) {
@@ -2153,6 +2315,31 @@
         reader.readAsText(f, 'utf-8');
       });
 
+      function applyAgeYearsToDraft(rawVal) {
+        if (!draft) return;
+        const txt = String(rawVal ?? '').trim();
+        $('#inpAgeYears').value = txt;
+        draft.elevatorAgeYears = txt;
+        if (!draft.nodeOverrides) draft.nodeOverrides = Object.assign({}, DEFAULT_NODE_OVERRIDES);
+        if (txt === '') {
+          draft.nodeOverrides.over15Years = 'auto';
+          draft.nodeOverrides.needBrake125 = 'auto';
+        } else {
+          const n = parseInt(txt, 10);
+          if (Number.isFinite(n) && n >= 0) {
+            draft.nodeOverrides.over15Years = n >= 15;
+            draft.nodeOverrides.needBrake125 = n >= 18 && (n - 18) % 6 === 0;
+          }
+        }
+        renderSpecialAndOverrides();
+        renderPreview();
+      }
+
+      $('#inpAgeYears').addEventListener('input', (e) => applyAgeYearsToDraft(e.target.value));
+      document.querySelectorAll('[data-qage]').forEach((btn) => {
+        btn.addEventListener('click', () => applyAgeYearsToDraft(btn.getAttribute('data-qage')));
+      });
+
       // 套用同流转单上一台配置（绝不覆盖受理编号/任务ID/设备照）
       $('#btnCopyFromPrevFlow').addEventListener('click', () => {
         const peer = findPrevFlowPeer(draft);
@@ -2165,12 +2352,15 @@
         draft.floorEnd = peer.floorEnd || '';
         draft.missingFloors = peer.missingFloors || '';
         draft.throughDoors = peer.throughDoors || '';
+        draft.elevatorAgeYears = peer.elevatorAgeYears !== undefined && peer.elevatorAgeYears !== null ? String(peer.elevatorAgeYears) : '';
+        draft.nodeOverrides = Object.assign({}, DEFAULT_NODE_OVERRIDES, peer.nodeOverrides || {});
         const fs = String(draft.floorStart || '');
         floorStartNeg = fs.startsWith('-');
         $('#inpFloorStart').value = floorStartNeg ? fs.slice(1) : fs;
         $('#inpFloorEnd').value = draft.floorEnd;
         $('#inpMissingFloors').value = draft.missingFloors;
         $('#inpThroughDoors').value = draft.throughDoors;
+        $('#inpAgeYears').value = draft.elevatorAgeYears;
         renderFloorSection();
         renderCoreTable();
         renderSpecialAndOverrides();

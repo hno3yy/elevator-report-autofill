@@ -21,13 +21,14 @@
     LAST_APPENDIX_TABLES: 'lastAppendixTables'
   };
 
-  const DEFAULT_INSTRUMENT_PRESET = '组编号：TG193游标卡尺,TJ59便携式测距仪,TD132对讲机,TG145钢卷尺,TG157钢直尺,TG169塞尺,TD122数字式钳形万用表。';
+  const DEFAULT_INSTRUMENT_PRESET = Rules.DEFAULT_INSTRUMENT_PRESET;
 
   const state = {
     expanded: true,
     switches: Object.assign({}, Rules.DEFAULT_SWITCHES),
+    ageYearsOverride: '',
     defaults: {
-      instrument: '',
+      instrument: DEFAULT_INSTRUMENT_PRESET,
       note: '-',
       inspectionDate: Rules.formatDateIso(new Date()),
       syncAllDates: true,
@@ -294,17 +295,21 @@
       if (!name || !meta || typeof meta !== 'object') return;
       const mgr = String(meta.safetyManager || '').trim();
       const credit = String(meta.creditCode || '').trim();
+      const maintUnit = String(meta.maintUnit || '').trim();
+      const maintPhone = String(meta.maintPhone || '').trim();
       const inspectorPhoto = typeof meta.inspectorPhoto === 'string' && meta.inspectorPhoto.startsWith('data:image/')
         ? meta.inspectorPhoto
         : '';
-      if (!mgr && !credit && !inspectorPhoto) return;
+      if (!mgr && !credit && !maintUnit && !maintPhone && !inspectorPhoto) return;
 
       const existingHit = findCompanyProfileEntry(name);
       const targetKey = existingHit && existingHit.exact ? existingHit.key : name;
       const prev = state.companyProfiles[targetKey] || {};
       state.companyProfiles[targetKey] = {
-        creditCode: prev.creditCode || credit || '',
+        creditCode: credit || prev.creditCode || '',
         safetyManager: mgr || prev.safetyManager || '',
+        maintUnit: maintUnit || prev.maintUnit || '',
+        maintPhone: maintPhone || prev.maintPhone || '',
         inspectorPhoto: inspectorPhoto || prev.inspectorPhoto || '',
         updatedAt: new Date().toISOString()
       };
@@ -326,16 +331,22 @@
       const meta = flowMeta[rawFlow];
       if (!flowNo || !meta || typeof meta !== 'object') return;
       const mgr = String(meta.safetyManager || '').trim();
+      const credit = String(meta.creditCode || '').trim();
+      const maintUnit = String(meta.maintUnit || '').trim();
+      const maintPhone = String(meta.maintPhone || '').trim();
       const inspectorPhoto = typeof meta.inspectorPhoto === 'string' && meta.inspectorPhoto.startsWith('data:image/')
         ? meta.inspectorPhoto
         : '';
       const companyName = String(meta.companyName || '').trim();
-      if (!mgr && !inspectorPhoto && !companyName) return;
+      if (!mgr && !credit && !maintUnit && !maintPhone && !inspectorPhoto && !companyName) return;
       const prev = state.flowProfiles[flowNo] || {};
       state.flowProfiles[flowNo] = {
         flowNo,
         companyName: companyName || prev.companyName || '',
         safetyManager: mgr || prev.safetyManager || '',
+        creditCode: credit || prev.creditCode || '',
+        maintUnit: maintUnit || prev.maintUnit || '',
+        maintPhone: maintPhone || prev.maintPhone || '',
         inspectorPhoto: inspectorPhoto || prev.inspectorPhoto || '',
         updatedAt: new Date().toISOString()
       };
@@ -356,25 +367,44 @@
     return '';
   }
 
-  async function saveCompanyProfile(name, creditCode, safetyManager, silent = false) {
+  async function saveCompanyProfile(name, creditCode, safetyManager, silent = false, extra = {}) {
     const key = String(name || '').trim();
     if (!key) {
       if (!silent) showStatus('页面未读取到[使用单位名称]，无法记忆', 'warn');
       return false;
     }
     const existing = state.companyProfiles[key] || {};
-    const nextCredit = String(creditCode || '').trim() || existing.creditCode || '';
-    const nextManager = String(safetyManager || '').trim() || existing.safetyManager || '';
-    if (!nextCredit && !nextManager) {
-      if (!silent) showStatus('[统一社会信用代码]和[安全管理人员]均为空，未保存', 'warn');
+    const nextCredit = creditCode !== undefined ? String(creditCode || '').trim() : (existing.creditCode || '');
+    const nextManager = safetyManager !== undefined ? String(safetyManager || '').trim() : (existing.safetyManager || '');
+    const nextMaintUnit = extra.maintUnit !== undefined ? String(extra.maintUnit || '').trim() : (existing.maintUnit || '');
+    const nextMaintPhone = extra.maintPhone !== undefined ? String(extra.maintPhone || '').trim() : (existing.maintPhone || '');
+    if (!nextCredit && !nextManager && !nextMaintUnit && !nextMaintPhone) {
+      if (!silent) showStatus('单位信用代码、安全员、维保信息均为空，未保存', 'warn');
       return false;
     }
     state.companyProfiles[key] = {
-      creditCode: nextCredit,
-      safetyManager: nextManager,
+      creditCode: nextCredit || existing.creditCode || '',
+      safetyManager: nextManager || existing.safetyManager || '',
+      maintUnit: nextMaintUnit || existing.maintUnit || '',
+      maintPhone: nextMaintPhone || existing.maintPhone || '',
       inspectorPhoto: existing.inspectorPhoto || '',
       updatedAt: new Date().toISOString()
     };
+    const flowNo = getActiveFlowNo();
+    if (flowNo && (nextCredit || nextManager || nextMaintUnit || nextMaintPhone)) {
+      const prevF = state.flowProfiles[flowNo] || {};
+      state.flowProfiles[flowNo] = {
+        flowNo,
+        companyName: prevF.companyName || key,
+        safetyManager: nextManager || prevF.safetyManager || '',
+        creditCode: nextCredit || prevF.creditCode || '',
+        maintUnit: nextMaintUnit || prevF.maintUnit || '',
+        maintPhone: nextMaintPhone || prevF.maintPhone || '',
+        inspectorPhoto: prevF.inspectorPhoto || '',
+        updatedAt: new Date().toISOString()
+      };
+      await storageSet({ [STORAGE_KEYS.FLOW_PROFILES]: state.flowProfiles });
+    }
     await storageSet({ [STORAGE_KEYS.COMPANY_PROFILES]: state.companyProfiles });
     renderCompanySection();
     if (!silent) {
@@ -383,33 +413,70 @@
     return true;
   }
 
-  function applyCompanyProfileIfEmpty(forceLog = false) {
+  function applyCompanyProfileIfEmpty(forceLog = false, explicitOverrides = null) {
     const companyName = getMetaValue('使用单位名称');
     const flowNo = getActiveFlowNo();
     const flowProf = flowNo ? state.flowProfiles[flowNo] : null;
     const compProf = companyName ? getCompanyProfile(companyName) : null;
-    if (!flowProf && !compProf) return { filled: [] };
+    const ov = explicitOverrides || {};
+    if (!flowProf && !compProf && !ov.creditCode && !ov.maintUnit && !ov.maintPhone && !ov.safetyManager) {
+      return { filled: [] };
+    }
 
     const filled = [];
     const curCredit = getMetaValue('统一社会信用代码');
     const curManager = getMetaValue('安全管理人员');
+    const curMaintUnit = getMetaValue('维护保养单位名称');
+    const curMaintPhone = getMetaValue('维护保养单位电话');
 
-    const creditVal = (compProf && compProf.creditCode) || '';
-    const mgrVal = (flowProf && flowProf.safetyManager) || (compProf && compProf.safetyManager) || '';
+    const creditVal = String(ov.creditCode || (flowProf && flowProf.creditCode) || (compProf && compProf.creditCode) || '').trim();
+    const mgrVal = String(ov.safetyManager || (flowProf && flowProf.safetyManager) || (compProf && compProf.safetyManager) || '').trim();
+    const maintUnitVal = String(ov.maintUnit || (flowProf && flowProf.maintUnit) || (compProf && compProf.maintUnit) || '').trim();
+    const maintPhoneVal = String(ov.maintPhone || (flowProf && flowProf.maintPhone) || (compProf && compProf.maintPhone) || '').trim();
 
-    if (!curCredit && creditVal) {
+    if (creditVal && (!curCredit || ov.creditCode)) {
       setMetaValue('统一社会信用代码', creditVal);
       filled.push('统一社会信用代码');
     }
-    if (!curManager && mgrVal) {
+    if (mgrVal && (!curManager || ov.safetyManager)) {
       setMetaValue('安全管理人员', mgrVal);
       filled.push('安全管理人员');
+    }
+    const isBlankLike = (v) => !v || v === '/' || v === '-';
+    if (maintUnitVal && (isBlankLike(curMaintUnit) || ov.maintUnit)) {
+      setMetaValue('维护保养单位名称', maintUnitVal);
+      filled.push('维保单位');
+    }
+    if (maintPhoneVal && (isBlankLike(curMaintPhone) || ov.maintPhone)) {
+      setMetaValue('维护保养单位电话', maintPhoneVal);
+      filled.push('维保电话');
     }
 
     if (filled.length > 0 && forceLog) {
       showStatus(`已自动填充记忆项：${filled.join('、')}`, 'success');
     }
     return { filled, profile: compProf || flowProf };
+  }
+
+  function renderCompanyQuickInputs() {
+    const companyName = getMetaValue('使用单位名称');
+    const flowNo = getActiveFlowNo();
+    const flowProf = flowNo ? state.flowProfiles[flowNo] : null;
+    const compProf = companyName ? getCompanyProfile(companyName) : null;
+    const creditEl = root.querySelector('#ta-inp-credit');
+    const muEl = root.querySelector('#ta-inp-maint-unit');
+    const mpEl = root.querySelector('#ta-inp-maint-phone');
+    if (creditEl && document.activeElement !== creditEl) {
+      creditEl.value = getMetaValue('统一社会信用代码') || (flowProf && flowProf.creditCode) || (compProf && compProf.creditCode) || '';
+    }
+    if (muEl && document.activeElement !== muEl) {
+      const pageMu = getMetaValue('维护保养单位名称');
+      muEl.value = (pageMu && pageMu !== '/' ? pageMu : '') || (flowProf && flowProf.maintUnit) || (compProf && compProf.maintUnit) || '';
+    }
+    if (mpEl && document.activeElement !== mpEl) {
+      const pageMp = getMetaValue('维护保养单位电话');
+      mpEl.value = (pageMp && pageMp !== '/' ? pageMp : '') || (flowProf && flowProf.maintPhone) || (compProf && compProf.maintPhone) || '';
+    }
   }
 
   function bindCompanyAutoMemoryListeners() {
@@ -768,7 +835,46 @@
     state.photos.inspectorPhoto = (profile && profile.inspectorPhoto) || '';
   }
 
+  async function fetchExistingPhotoCount(declareSeListId) {
+    const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+    if (!isHttp || !declareSeListId) return null;
+    const token = (document.getElementById('hd__token__') || {}).value || '';
+    if (!token) return null;
+    const appHost = (document.getElementById('hd_app_host_') || {}).value || '';
+    const ctxPath = (document.getElementById('hd__contextPath__') || {}).value || '';
+    const v = (document.getElementById('hd__v__') || {}).value || 'null';
+    const seiDb = (document.getElementById('hd__seiDb__') || {}).value || 'null';
+    try {
+      const resp = await fetch(
+        `${appHost || ctxPath}/declare/declareVideoFile/getNewFileUrlList?declareSeListId=${encodeURIComponent(declareSeListId)}`,
+        {
+          method: 'GET',
+          headers: {
+            'X-Access-Token': token,
+            '_v_': v,
+            'X-TO-SEI-DB': seiDb
+          }
+        }
+      );
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      if (data && data.success && Array.isArray(data.result)) {
+        return data.result.length;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
   async function refreshParentTaskContext() {
+    if (state.photos.parentTask && state.photos.parentTask.isBatch && state.photos.parentTask.declareSeListId) {
+      const cnt = await fetchExistingPhotoCount(state.photos.parentTask.declareSeListId);
+      if (cnt !== null) state.photos.parentTask.existingCount = cnt;
+      renderPageInfo();
+      renderPhotoSection();
+      return state.photos.parentTask;
+    }
     const res = await callPageBridge('getParentTaskContext', {}, 800);
     if (res && res.ok && res.detail && res.detail.declareSeListId) {
       state.photos.parentTask = res.detail;
@@ -905,9 +1011,9 @@
   }
 
   // ---------------- 主填充流程 ----------------
-  async function runFillAll() {
+  async function runFillAll(execOpts = {}) {
     const btn = root.querySelector('#ta-btn-fill-all');
-    if (btn) btn.disabled = true;
+    if (btn && !execOpts.skipBtnDisable) btn.disabled = true;
     try {
       const allJyjg = Array.from(document.querySelectorAll('[meta_data^="[JYJG-"]'));
       const seenMeta = new Set();
@@ -929,9 +1035,8 @@
       });
 
       // 3. 常用默认字段、下次检测/检验日期、四日期联动与单位记忆
-      if (state.defaults.instrument) {
-        setMetaValue('主要检验仪器和设备', state.defaults.instrument);
-      }
+      const instVal = state.defaults.instrument || DEFAULT_INSTRUMENT_PRESET;
+      setMetaValue('主要检验仪器和设备', instVal);
       if (state.defaults.note !== undefined && state.defaults.note !== '') {
         setMetaValue('记事栏', state.defaults.note);
       }
@@ -955,6 +1060,24 @@
       if (!curRegCode && /^\d{20}$/.test(curCertNo)) {
         setMetaValue('注册代码', curCertNo);
         regFilled = true;
+      }
+
+      // 若 [设备代码] 为空或 "/" / "-"，同步为 [注册代码]
+      const finalRegCode = getMetaValue('注册代码');
+      const curDevCode = getMetaValue('设备代码');
+      let devCodeFilled = false;
+      if (finalRegCode && (!curDevCode || curDevCode === '/' || curDevCode === '-')) {
+        setMetaValue('设备代码', finalRegCode);
+        devCodeFilled = true;
+      }
+
+      // 清理 [额定载重量] 重复的 kg 单位（如 "800kgKg" -> "800kg"）
+      const curLoad = getMetaValue('额定载重量');
+      const cleanLoad = Rules.normalizeRatedLoad(curLoad);
+      let loadFixed = '';
+      if (cleanLoad && cleanLoad !== curLoad) {
+        setMetaValue('额定载重量', cleanLoad);
+        loadFixed = `${curLoad}→${cleanLoad}`;
       }
 
       // 无此项自动补 "-"（附表三全空时补 "-"，附表五需要说明的问题为空时补 "-"）
@@ -981,12 +1104,22 @@
         extraDashNotes.push('备注统一"-"');
       }
 
-      const companyRes = applyCompanyProfileIfEmpty(false);
-      const shouldUploadAppendix = Boolean(state.defaults.autoUploadAppendix);
+      const explicitOv = execOpts.overrides || {
+        creditCode: (root.querySelector('#ta-inp-credit') || {}).value || '',
+        maintUnit: (root.querySelector('#ta-inp-maint-unit') || {}).value || '',
+        maintPhone: (root.querySelector('#ta-inp-maint-phone') || {}).value || ''
+      };
+      const companyRes = applyCompanyProfileIfEmpty(false, explicitOv);
+      const shouldUploadAppendix = execOpts.uploadAppendix !== undefined
+        ? Boolean(execOpts.uploadAppendix)
+        : Boolean(state.defaults.autoUploadAppendix);
+      const shouldUploadPhotos = execOpts.uploadPhotos !== undefined
+        ? Boolean(execOpts.uploadPhotos)
+        : Boolean(state.defaults.autoUploadPhotos);
       const appRes = await fillAppendixTables({ upload: shouldUploadAppendix });
 
       let photoRes = null;
-      if (Boolean(state.defaults.autoUploadPhotos) && (state.photos.devicePhoto || state.photos.inspectorPhoto)) {
+      if (shouldUploadPhotos && (state.photos.devicePhoto || state.photos.inspectorPhoto)) {
         photoRes = await uploadPhotosToPlatform({ force: false, includeDevice: true, includeInspector: true });
       }
 
@@ -998,10 +1131,12 @@
         `日期：${cnDate}${state.defaults.syncAllDates !== false ? '（四日期已同步）' : ''} | ${nextLabel}：${nextMonth}`
       ];
       if (regFilled) lines.push(`注册代码：已自动同步 20 位登记证号`);
+      if (devCodeFilled) lines.push(`设备代码：已同步注册代码`);
+      if (loadFixed) lines.push(`额定载重量：已清理重复单位 ${loadFixed}`);
       if (app3Filled > 0) lines.push(`附表三：已补 "-" ${app3Filled} 格`);
       if (extraDashNotes.length > 0) lines.push(`附表五/备注：${extraDashNotes.join('、')}`);
       if (companyRes.filled.length > 0) {
-        lines.push(`单位记忆填充：${companyRes.filled.join('、')}`);
+        lines.push(`单位/维保填充：${companyRes.filled.join('、')}`);
       }
       lines.push(`附表一：已抽取 ${appRes.sampledFloors.join(', ')}（共 ${appRes.rows1.length} 行）`);
       lines.push(`附表二：已生成 ${firstF}~${lastF} 共 ${appRes.totalFloors} 门/层啮合深度`);
@@ -1011,6 +1146,7 @@
 
       const isLocal = appRes.sync1.reason === 'local_file' && appRes.sync2.reason === 'local_file';
       const isSkippedUpload = appRes.sync1.reason === 'skipped_upload' && appRes.sync2.reason === 'skipped_upload';
+      let ok = true;
       if (isSkippedUpload) {
         lines.push('附表同步：仅更新本地预览与缓存（未上传服务器；确认后可点“生成并上传附表”）');
         showStatus(lines.join('\n'), 'success');
@@ -1021,6 +1157,7 @@
         lines.push('附表同步：本地离线页面，已更新预览');
         showStatus(lines.join('\n'), 'success');
       } else {
+        ok = false;
         const errTip = [
           appRes.sync1.ok ? '附表一已同步' : `附表一未同步(${appRes.sync1.message})`,
           appRes.sync2.ok ? '附表二已同步' : `附表二未同步(${appRes.sync2.message})`
@@ -1028,10 +1165,17 @@
         lines.push(`附表提示：${errTip}。可用下方“复制TSV/下载.xls”或双击附表弹窗一键填入。`);
         showStatus(lines.join('\n'), 'warn');
       }
+      return {
+        ok,
+        summary: `标"-"${dashApplied}项 · 附表${shouldUploadAppendix ? (appRes.sync1.ok && appRes.sync2.ok ? '已传' : '异常') : '本地'}${photoRes ? ` · ${photoRes.message}` : ''}`,
+        error: ok ? '' : lines[lines.length - 1]
+      };
     } catch (err) {
-      showStatus(`填充出错：${err && err.message ? err.message : String(err)}`, 'error');
+      const msg = err && err.message ? err.message : String(err);
+      showStatus(`填充出错：${msg}`, 'error');
+      return { ok: false, summary: '', error: msg };
     } finally {
-      if (btn) btn.disabled = false;
+      if (btn && !execOpts.skipBtnDisable) btn.disabled = false;
     }
   }
 
@@ -1043,7 +1187,7 @@
     <div class="ta-panel">
       <div class="ta-header">
         <div>
-          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.4.0</span></div>
+          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.5.0</span></div>
           <div class="ta-subtitle" id="ta-hdr-device">读取设备信息中...</div>
         </div>
         <button type="button" class="ta-icon-btn" id="ta-collapse-btn">收起</button>
@@ -1064,6 +1208,20 @@
             <div>单位内号：<span class="ta-meta-val" id="ta-info-unitno">-</span></div>
             <div>设备品种：<span class="ta-meta-val" id="ta-info-type">-</span></div>
             <div class="ta-meta-full">制造/梯龄：<span class="ta-meta-val" id="ta-info-mfg">-</span></div>
+          </div>
+          <div class="ta-field" style="margin-top:6px;margin-bottom:4px;">
+            <label class="ta-label" for="ta-inp-credit">统一社会信用代码（同单位只填一次）</label>
+            <input type="text" class="ta-input" id="ta-inp-credit" placeholder="手动填入后自动记住本单位">
+          </div>
+          <div class="ta-row" style="margin-bottom:4px;">
+            <div class="ta-field" style="flex:1.2;margin-bottom:0;">
+              <label class="ta-label" for="ta-inp-maint-unit">维保单位（可改）</label>
+              <input type="text" class="ta-input" id="ta-inp-maint-unit" placeholder="留空不覆盖">
+            </div>
+            <div class="ta-field" style="flex:1;margin-bottom:0;">
+              <label class="ta-label" for="ta-inp-maint-phone">维保电话</label>
+              <input type="text" class="ta-input" id="ta-inp-maint-phone" placeholder="留空不覆盖">
+            </div>
           </div>
           <div class="ta-row" style="margin-top:6px;">
             <button type="button" class="ta-btn ta-btn-sm ta-btn-primary" id="ta-btn-save-company">记住本单位信息</button>
@@ -1137,7 +1295,11 @@
             <button type="button" class="ta-btn ta-btn-sm" id="ta-btn-repredict">重算预判</button>
           </div>
 
-          <div class="ta-group-label">梯龄判定（读取 [制造日期] 自动预判）</div>
+          <div class="ta-group-label">梯龄判定（可按监检日期覆盖制造日期）</div>
+          <div class="ta-switch-item">
+            <label for="ta-inp-age-years">第几年（留空用制造日期）</label>
+            <input type="number" min="0" max="80" class="ta-input" id="ta-inp-age-years" placeholder="自动" style="width:68px;text-align:center;">
+          </div>
           <div class="ta-switch-item">
             <label for="ta-sw-over15">是否超过 15 年</label>
             <label class="ta-toggle"><input type="checkbox" id="ta-sw-over15"><span class="ta-slider"></span></label>
@@ -1662,7 +1824,17 @@
       });
     }
 
-    // 2. 应用 v2 显式例外覆盖
+    // 2. 应用梯龄（按监检日期）与旧版 overrides
+    state.ageYearsOverride = rec.elevatorAgeYears !== undefined && rec.elevatorAgeYears !== null ? String(rec.elevatorAgeYears).trim() : '';
+    const ageInput = root.querySelector('#ta-inp-age-years');
+    if (ageInput) ageInput.value = state.ageYearsOverride;
+    if (state.ageYearsOverride !== '') {
+      const agePred = Rules.predictAgeSwitches(Number(state.ageYearsOverride));
+      if (agePred) {
+        state.switches.over15Years = agePred.over15Years;
+        state.switches.needBrake125 = agePred.needBrake125;
+      }
+    }
     if (rec.overrides) {
       if (rec.overrides.forceOver15) state.switches.over15Years = true;
       if (rec.overrides.forceBrake125) state.switches.needBrake125 = true;
@@ -1672,6 +1844,14 @@
         state.switches.node2_before2017 = false;
         state.switches.node3_before2024 = false;
       }
+    }
+    // 2.5 应用新版手机端逐项 nodeOverrides（true/false 优先于电脑自动预判，'auto' 保持预判）
+    if (rec.nodeOverrides && typeof rec.nodeOverrides === 'object') {
+      ['over15Years', 'needBrake125', 'node1_old95', 'node2_before2017', 'node3_before2024'].forEach((k) => {
+        if (rec.nodeOverrides[k] === true || rec.nodeOverrides[k] === false) {
+          state.switches[k] = rec.nodeOverrides[k];
+        }
+      });
     }
 
     // 3. 同步真实楼层站与贯通门
@@ -1755,9 +1935,50 @@
 
     root.querySelector('#ta-btn-save-company').addEventListener('click', async () => {
       const name = getMetaValue('使用单位名称');
-      const credit = getMetaValue('统一社会信用代码');
+      const credit = root.querySelector('#ta-inp-credit').value.trim() || getMetaValue('统一社会信用代码');
       const mgr = getMetaValue('安全管理人员');
-      await saveCompanyProfile(name, credit, mgr, false);
+      const maintUnit = root.querySelector('#ta-inp-maint-unit').value.trim() || getMetaValue('维护保养单位名称');
+      const maintPhone = root.querySelector('#ta-inp-maint-phone').value.trim() || getMetaValue('维护保养单位电话');
+      await saveCompanyProfile(name, credit, mgr, false, {
+        maintUnit: maintUnit === '/' ? '' : maintUnit,
+        maintPhone: maintPhone === '/' ? '' : maintPhone
+      });
+      if (credit && !getMetaValue('统一社会信用代码')) setMetaValue('统一社会信用代码', credit);
+      if (maintUnit && maintUnit !== '/') setMetaValue('维护保养单位名称', maintUnit);
+      if (maintPhone && maintPhone !== '/') setMetaValue('维护保养单位电话', maintPhone);
+    });
+
+    const saveQuickCompanyField = async () => {
+      const name = getMetaValue('使用单位名称');
+      if (!name) return;
+      const credit = root.querySelector('#ta-inp-credit').value.trim();
+      const maintUnit = root.querySelector('#ta-inp-maint-unit').value.trim();
+      const maintPhone = root.querySelector('#ta-inp-maint-phone').value.trim();
+      if (credit) setMetaValue('统一社会信用代码', credit);
+      if (maintUnit) setMetaValue('维护保养单位名称', maintUnit);
+      if (maintPhone) setMetaValue('维护保养单位电话', maintPhone);
+      await saveCompanyProfile(name, credit, undefined, true, { maintUnit, maintPhone });
+    };
+    ['#ta-inp-credit', '#ta-inp-maint-unit', '#ta-inp-maint-phone'].forEach((sel) => {
+      root.querySelector(sel).addEventListener('change', saveQuickCompanyField);
+    });
+
+    root.querySelector('#ta-inp-age-years').addEventListener('input', (e) => {
+      const val = e.target.value.trim();
+      state.ageYearsOverride = val;
+      if (val === '') {
+        if (state.prediction && state.prediction.predictedSwitches) {
+          state.switches.over15Years = state.prediction.predictedSwitches.over15Years;
+          state.switches.needBrake125 = state.prediction.predictedSwitches.needBrake125;
+        }
+      } else {
+        const agePred = Rules.predictAgeSwitches(Number(val));
+        if (agePred) {
+          state.switches.over15Years = agePred.over15Years;
+          state.switches.needBrake125 = agePred.needBrake125;
+        }
+      }
+      renderSwitches();
     });
 
     root.querySelector('#ta-btn-toggle-companies').addEventListener('click', () => {
@@ -2096,6 +2317,10 @@
     if (stored[STORAGE_KEYS.DEFAULTS]) {
       const savedDef = stored[STORAGE_KEYS.DEFAULTS];
       state.defaults = Object.assign(state.defaults, savedDef);
+      // 默认仪器组升级到含 TG082 温湿度计的最新版本
+      if (!savedDef.instrument || savedDef.instrument === Rules.OLD_INSTRUMENT_PRESET) {
+        state.defaults.instrument = DEFAULT_INSTRUMENT_PRESET;
+      }
       // 每次打开新报告默认当天，避免跨天沿用昨日日期
       state.defaults.inspectionDate = Rules.formatDateIso(new Date());
       // 若旧配置未显式存过自动上传附表开关，保持默认关闭
@@ -2124,11 +2349,84 @@
     renderPhotoSection();
 
     const autoComp = applyCompanyProfileIfEmpty(false);
+    renderCompanyQuickInputs();
     if (autoComp.filled.length > 0) {
       showStatus(`已自动填入记忆项：${autoComp.filled.join('、')}`, 'success');
     }
 
     runAutoMatch(true);
+    setupBatchWorkerListener();
+  }
+
+  function setupBatchWorkerListener() {
+    if (window === window.top) return;
+    const docId = (document.getElementById('hd_docId__') || {}).value || '';
+    try {
+      window.parent.postMessage({ source: 'taian-autofill-batch', event: 'ready', docId }, '*');
+    } catch {
+      return;
+    }
+
+    window.addEventListener('message', async (event) => {
+      const msg = event.data;
+      if (!msg || msg.source !== 'taian-mytask-batch' || msg.action !== 'executeBatchFill') return;
+      const reply = (payload) => {
+        try {
+          event.source.postMessage(
+            Object.assign({ source: 'taian-autofill-batch', event: 'done', reqId: msg.reqId }, payload),
+            '*'
+          );
+        } catch {}
+      };
+      try {
+        const taskRow = msg.taskRow || {};
+        if (taskRow.declareSeListId) {
+          const existingCount = await fetchExistingPhotoCount(taskRow.declareSeListId);
+          state.photos.parentTask = {
+            isBatch: true,
+            declareSeListId: String(taskRow.declareSeListId),
+            declareSeCode: String(taskRow.declareSeCode || ''),
+            flowNo: String(taskRow.flowNo || ''),
+            taskSeq: String(taskRow.taskSeq || ''),
+            companyName: String(taskRow.companyName || ''),
+            existingCount: existingCount !== null ? existingCount : 0,
+            treeType: 'record',
+            canRefresh: false
+          };
+        }
+        if (msg.flowMeta) await mergeImportedFlowMeta(msg.flowMeta);
+        if (msg.unitMeta) await mergeImportedUnitMeta(msg.unitMeta);
+
+        applyPagePrediction();
+        if (msg.record) applyRecordToState(msg.record);
+        syncInspectorPhotoFromCompany();
+
+        const opts = msg.options || {};
+        const fillRes = await runFillAll({
+          uploadAppendix: Boolean(opts.uploadAppendix),
+          uploadPhotos: Boolean(opts.uploadPhotos),
+          skipBtnDisable: true,
+          overrides: msg.overrides || {}
+        });
+
+        let saveMsg = '';
+        let saveOk = true;
+        if (opts.autoSave) {
+          const saveRes = await callPageBridge('saveReportForm', {}, 15000);
+          saveOk = Boolean(saveRes && saveRes.ok);
+          saveMsg = (saveRes && saveRes.detail && saveRes.detail.msg) || (saveOk ? '已保存' : '保存失败');
+        }
+
+        const ok = Boolean(fillRes.ok && saveOk);
+        reply({
+          ok,
+          summary: `${fillRes.summary || ''}${opts.autoSave ? ` · ${saveOk ? '已保存' : `保存失败(${saveMsg})`}` : ''}`,
+          error: ok ? '' : (fillRes.error || saveMsg || '未知错误')
+        });
+      } catch (err) {
+        reply({ ok: false, summary: '', error: err && err.message ? err.message : String(err) });
+      }
+    });
   }
 
   init();

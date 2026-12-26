@@ -161,6 +161,44 @@
           }
           break;
         }
+        case 'saveReportForm': {
+          const form = document.getElementById('xreport_main_form');
+          if (!form) {
+            reply(false, 'xreport_main_form not found');
+            break;
+          }
+          const formData = (window.$ && typeof window.$ === 'function')
+            ? window.$('#xreport_main_form').serialize()
+            : new URLSearchParams(new FormData(form)).toString();
+          const appHostUrl = (document.getElementById('hd_app_host_') || {}).value || '';
+          const baseUrl = (document.getElementById('hd__contextPath__') || {}).value || '';
+          const token = (document.getElementById('hd__token__') || {}).value || '';
+          const v = (document.getElementById('hd__v__') || {}).value || 'null';
+          const seiDb = (document.getElementById('hd__seiDb__') || {}).value || 'null';
+          if (!token) {
+            reply(false, 'missing token');
+            break;
+          }
+          fetch(`${appHostUrl || baseUrl}/report/reportInfoContent/save`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+              'X-Access-Token': token,
+              '_v_': v,
+              'X-TO-SEI-DB': seiDb
+            },
+            body: formData
+          })
+            .then((r) => r.json())
+            .then((data) => {
+              const ok = Boolean(data && data.result);
+              reply(ok, { result: ok, msg: (data && data.msg) || (ok ? '保存成功' : '服务端拒绝保存') });
+            })
+            .catch((err) => {
+              reply(false, { result: false, msg: err && err.message ? err.message : String(err) });
+            });
+          break;
+        }
         case 'ping':
           reply(true, {
             hasLoadFrameById: typeof window.loadFrameById === 'function',
