@@ -20,19 +20,25 @@
     LAST_APPENDIX_TABLES: 'lastAppendixTables'
   };
 
+  const DEFAULT_INSTRUMENT_PRESET = '组编号：TG193游标卡尺,TJ59便携式测距仪,TD132对讲机,TG145钢卷尺,TG157钢直尺,TG169塞尺,TD122数字式钳形万用表。';
+
   const state = {
     expanded: true,
     switches: Object.assign({}, Rules.DEFAULT_SWITCHES),
     defaults: {
       instrument: '',
-      note: '/',
-      inspectionDate: Rules.formatDateIso(new Date())
+      note: '-',
+      inspectionDate: Rules.formatDateIso(new Date()),
+      syncAllDates: true,
+      fillDashForEmpty: true,
+      forceRemarkDash: false
     },
     appendix: Object.assign({}, Rules.DEFAULT_APPENDIX_SETTINGS),
     floorConfig: {
       floorStart: '',
       floorEnd: '',
-      missingFloors: ''
+      missingFloors: '',
+      throughDoors: ''
     },
     companyProfiles: {},
     importedRecords: [],
@@ -164,6 +170,16 @@
           } catch {
             // ignore config parse error
           }
+        } else if (cfgEl && /^\d{4}年\d{2}月$/.test(valStr)) {
+          try {
+            const cfg = cfgEl.value ? JSON.parse(cfgEl.value) : {};
+            cfg.type = 'month';
+            cfg.format = 'yyyy年MM月';
+            cfgEl.value = JSON.stringify(cfg);
+            cfgEl.textContent = cfgEl.value;
+          } catch {
+            // ignore config parse error
+          }
         }
         dispatchFormEvents(el);
         if (oid) {
@@ -200,6 +216,9 @@
       mfgDateStr: getMetaValue('制造日期'),
       floorsRaw: getMetaValue('层'),
       floors: Math.max(1, parseInt(getMetaValue('层'), 10) || 1),
+      doorsRaw: getMetaValue('门'),
+      doors: Math.max(1, parseInt(getMetaValue('门'), 10) || parseInt(getMetaValue('层'), 10) || 1),
+      regCode: getMetaValue('注册代码'),
       instrument: getMetaValue('主要检验仪器和设备'),
       note: getMetaValue('记事栏'),
       inspectionDate: getMetaValue('检验日期'),
@@ -229,6 +248,7 @@
       floorStart: hasCustom ? fc.floorStart : '',
       floorEnd: hasCustom ? fc.floorEnd : '',
       missingFloors: hasCustom ? fc.missingFloors : '',
+      throughDoors: fc.throughDoors || '',
       totalFloors: getEffectiveTotalFloors()
     });
   }
@@ -627,6 +647,7 @@
         dashApplied += setMetaValue(md, '-');
       });
 
+      // 3. 常用默认字段、下次检测/检验日期、四日期联动与单位记忆
       if (state.defaults.instrument) {
         setMetaValue('主要检验仪器和设备', state.defaults.instrument);
       }
@@ -636,6 +657,48 @@
       const cnDate = Rules.isoToCnDate(state.defaults.inspectionDate) || Rules.formatDateCn(new Date());
       setMetaValue('检验日期', cnDate);
       setMetaValue('整改确认日期', cnDate);
+      if (state.defaults.syncAllDates !== false) {
+        setMetaValue('编制日期', cnDate);
+        setMetaValue('校核日期', cnDate);
+      }
+
+      const nextLabel = Rules.getNextInspectionLabel(state.switches.over15Years);
+      const nextMonth = Rules.calcNextInspectionMonth(state.defaults.inspectionDate || new Date());
+      setMetaValue('下次', nextLabel);
+      setMetaValue('日期', nextMonth);
+
+      // 若 [注册代码] 为空且 [使用登记证编号] 为 20 位数字，自动回填
+      const curCertNo = getMetaValue('使用登记证编号');
+      const curRegCode = getMetaValue('注册代码');
+      let regFilled = false;
+      if (!curRegCode && /^\d{20}$/.test(curCertNo)) {
+        setMetaValue('注册代码', curCertNo);
+        regFilled = true;
+      }
+
+      // 无此项自动补 "-"（附表三全空时补 "-"，附表五需要说明的问题为空时补 "-"）
+      let app3Filled = 0;
+      let extraDashNotes = [];
+      if (state.defaults.fillDashForEmpty !== false) {
+        if (!getMetaValue('需要说明的问题')) {
+          setMetaValue('需要说明的问题', '-');
+          extraDashNotes.push('需要说明的问题');
+        }
+        const app3Inputs = Array.from(document.querySelectorAll('input[class*="_ec_value"], input[id*="_ec_up"], input[id*="_ec_down"]'));
+        const allApp3Empty = app3Inputs.length > 0 && app3Inputs.every((el) => !String(el.value || '').trim());
+        if (allApp3Empty) {
+          app3Inputs.forEach((el) => {
+            el.value = '-';
+            el.classList.remove('cellRequiredDataBg');
+            dispatchFormEvents(el);
+            app3Filled += 1;
+          });
+        }
+      }
+      if (state.defaults.forceRemarkDash) {
+        setMetaValue('备注', '-');
+        extraDashNotes.push('备注统一"-"');
+      }
 
       const companyRes = applyCompanyProfileIfEmpty(false);
       const appRes = await fillAppendixTables();
@@ -645,13 +708,16 @@
       const lines = [
         '填充完成，请核对后手动保存',
         `检验项目：共 ${metaList.length} 项（已标 "-" ${dashApplied} 项）`,
-        `检验日期：${cnDate}（已同步整改确认日期）`
+        `日期：${cnDate}${state.defaults.syncAllDates !== false ? '（四日期已同步）' : ''} | ${nextLabel}：${nextMonth}`
       ];
+      if (regFilled) lines.push(`注册代码：已自动同步 20 位登记证号`);
+      if (app3Filled > 0) lines.push(`附表三：已补 "-" ${app3Filled} 格`);
+      if (extraDashNotes.length > 0) lines.push(`附表五/备注：${extraDashNotes.join('、')}`);
       if (companyRes.filled.length > 0) {
         lines.push(`单位记忆填充：${companyRes.filled.join('、')}`);
       }
-      lines.push(`附表一：已抽取 ${appRes.sampledFloors.join(', ')} 层（共 ${appRes.rows1.length} 行）`);
-      lines.push(`附表二：已生成 ${firstF}~${lastF} 层共 ${appRes.totalFloors} 层啮合深度`);
+      lines.push(`附表一：已抽取 ${appRes.sampledFloors.join(', ')}（共 ${appRes.rows1.length} 行）`);
+      lines.push(`附表二：已生成 ${firstF}~${lastF} 共 ${appRes.totalFloors} 门/层啮合深度`);
 
       const isLocal = appRes.sync1.reason === 'local_file' && appRes.sync2.reason === 'local_file';
       if (appRes.sync1.ok && appRes.sync2.ok) {
@@ -683,7 +749,7 @@
     <div class="ta-panel">
       <div class="ta-header">
         <div>
-          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.0</span></div>
+          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.1</span></div>
           <div class="ta-subtitle" id="ta-hdr-device">读取设备信息中...</div>
         </div>
         <button type="button" class="ta-icon-btn" id="ta-collapse-btn">收起</button>
@@ -848,27 +914,41 @@
             <span id="ta-stat-ok">预计 √: --</span>
             <span id="ta-stat-dash">预计 -: --</span>
           </div>
-          <div class="ta-tip" style="margin-top:4px;">注：缓冲器试验(1.3.6) 与 平衡系数(1.3.2) 默认均打 √；无机房仅置 1.2.4.7-3/-4 为 -。</div>
+          <div class="ta-tip" style="margin-top:4px;">注：缓冲器试验(1.3.6)与平衡系数(1.3.2)默认打√；驱动主机停止(1.2.4.1)、上行超速监测(1.3.7-3)及非金属反绳轮(1.2.5.7-1/2)随节点3联动；紧急电动独立控制有机/无机房。</div>
         </div>
 
         <!-- 常用默认字段 -->
         <div class="ta-card">
           <div class="ta-card-title">
             <span>常用默认字段（自动记忆）</span>
+            <button type="button" class="ta-btn ta-btn-sm" id="ta-btn-fill-inst">填入常用仪器</button>
           </div>
           <div class="ta-field">
             <label class="ta-label" for="ta-def-instrument">主要检验仪器和设备组编号</label>
-            <textarea class="ta-textarea" id="ta-def-instrument" placeholder="例如：DT-01 / 卷尺、塞尺等"></textarea>
+            <textarea class="ta-textarea" id="ta-def-instrument" placeholder="点击右上角“填入常用仪器”或自定义"></textarea>
           </div>
           <div class="ta-row">
             <div class="ta-field" style="flex:1;margin-bottom:0;">
-              <label class="ta-label" for="ta-def-note">记事栏</label>
-              <input type="text" class="ta-input" id="ta-def-note" placeholder="/">
+              <label class="ta-label" for="ta-def-note">记事栏（无此项填 -）</label>
+              <input type="text" class="ta-input" id="ta-def-note" placeholder="-">
             </div>
             <div class="ta-field" style="width:130px;margin-bottom:0;">
-              <label class="ta-label" for="ta-def-date">检验日期（同步整改）</label>
+              <label class="ta-label" for="ta-def-date">检验日期</label>
               <input type="date" class="ta-input" id="ta-def-date">
             </div>
+          </div>
+          <div class="ta-tip" id="ta-next-date-preview" style="margin:5px 0 4px;color:#0f766e;font-weight:600;">下次：--</div>
+          <div class="ta-switch-item">
+            <label for="ta-opt-sync-dates">同步填写编制/校核/整改确认日期</label>
+            <label class="ta-toggle"><input type="checkbox" id="ta-opt-sync-dates"><span class="ta-slider"></span></label>
+          </div>
+          <div class="ta-switch-item">
+            <label for="ta-opt-dash-empty">附表三全空与需要说明问题自动补 "-"</label>
+            <label class="ta-toggle"><input type="checkbox" id="ta-opt-dash-empty"><span class="ta-slider"></span></label>
+          </div>
+          <div class="ta-switch-item">
+            <label for="ta-opt-force-remark">备注统一覆盖填 "-"（会同步首页备注）</label>
+            <label class="ta-toggle"><input type="checkbox" id="ta-opt-force-remark"><span class="ta-slider"></span></label>
           </div>
         </div>
 
@@ -882,8 +962,8 @@
             <span style="font-size:11px;color:#475569;">总层数：</span>
             <input type="number" min="1" max="120" class="ta-input" id="ta-app-floors" style="width:52px;">
             <span class="ta-seg" data-app-seg="floorLabelFormat">
-              <button type="button" data-val="with_unit">1层</button>
               <button type="button" data-val="plain">1</button>
+              <button type="button" data-val="with_unit">1层</button>
             </span>
             <span class="ta-seg" data-app-seg="over15GapMode" title="超15年时A1.2.7.2填充方式">
               <button type="button" data-val="number">数值</button>
@@ -893,10 +973,11 @@
 
           <div class="ta-row" style="margin-top:4px;">
             <span style="font-size:11px;color:#475569;white-space:nowrap;">真实层:</span>
-            <input type="number" class="ta-input" id="ta-floor-start" placeholder="起(如-2)" style="width:56px;">
+            <input type="number" class="ta-input" id="ta-floor-start" placeholder="起(-2)" style="width:50px;">
             <span>~</span>
-            <input type="number" class="ta-input" id="ta-floor-end" placeholder="止(如17)" style="width:56px;">
-            <input type="text" class="ta-input" id="ta-floor-missing" placeholder="缺层(如4,14)" style="flex:1;">
+            <input type="number" class="ta-input" id="ta-floor-end" placeholder="止(17)" style="width:50px;">
+            <input type="text" class="ta-input" id="ta-floor-missing" placeholder="缺层(4)" style="flex:1;">
+            <input type="text" class="ta-input" id="ta-floor-through" placeholder="贯通(+1)" style="width:62px;">
           </div>
           <div class="ta-tip" id="ta-sampled-preview" style="margin:4px 0 6px;">附表一抽查层：--</div>
 
@@ -1085,9 +1166,9 @@
     root.querySelector('#ta-sw-nonMetalCounterweight').checked = Boolean(s.nonMetalCounterweight);
     root.querySelector('#ta-sw-bypass').checked = Boolean(s.hasBypassOverride);
 
-    // 联动隐藏：无机房隐藏紧急电动/盘车；包覆带隐藏反绳轮；未勾节点2隐藏老梯有旁路
+    // 联动隐藏：无机房仅隐藏盘车装置（紧急电动独立显示）；包覆带隐藏反绳轮；未勾节点2隐藏老梯有旁路
     const isWithRoom = s.machineRoom === 'with_room';
-    root.querySelector('#ta-row-emergency').style.display = isWithRoom ? 'flex' : 'none';
+    root.querySelector('#ta-row-emergency').style.display = 'flex';
     root.querySelector('#ta-row-handwheel').style.display = isWithRoom ? 'flex' : 'none';
     root.querySelector('#ta-row-sheave').style.display = s.suspensionType === 'wire_rope' ? 'flex' : 'none';
     root.querySelector('#ta-row-bypass').style.display = s.node2_before2017 ? 'flex' : 'none';
@@ -1114,35 +1195,53 @@
     renderAppendixInputs();
   }
 
+  function updateNextDatePreview() {
+    const el = root.querySelector('#ta-next-date-preview');
+    if (!el) return;
+    const label = Rules.getNextInspectionLabel(state.switches.over15Years);
+    const month = Rules.calcNextInspectionMonth(state.defaults.inspectionDate || new Date());
+    el.textContent = `下次自动填：${label} → ${month}`;
+  }
+
   function renderDefaultInputs() {
     root.querySelector('#ta-def-instrument').value = state.defaults.instrument || '';
-    root.querySelector('#ta-def-note').value = state.defaults.note !== undefined ? state.defaults.note : '/';
+    root.querySelector('#ta-def-note').value = state.defaults.note !== undefined ? state.defaults.note : '-';
     root.querySelector('#ta-def-date').value = state.defaults.inspectionDate || Rules.formatDateIso(new Date());
+    root.querySelector('#ta-opt-sync-dates').checked = state.defaults.syncAllDates !== false;
+    root.querySelector('#ta-opt-dash-empty').checked = state.defaults.fillDashForEmpty !== false;
+    root.querySelector('#ta-opt-force-remark').checked = Boolean(state.defaults.forceRemarkDash);
+    updateNextDatePreview();
   }
 
   function renderAppendixInputs() {
+    updateNextDatePreview();
     const isFreight = state.prediction ? state.prediction.isFreight : false;
     const isSide = state.switches.doorType === 'side';
     const pageN = Math.max(1, parseInt(state.pageInfo.floors, 10) || 1);
+    const pageDoors = Math.max(1, parseInt(state.pageInfo.doors, 10) || pageN);
     const floorList = getEffectiveFloorList();
     const sampled = Rules.sampleRealFloors(floorList);
+    const hasThrough = Boolean(Rules.parseThroughDoors(state.floorConfig.throughDoors).length);
 
     root.querySelector('#ta-app-floors').value = String(getEffectiveTotalFloors());
     root.querySelector('#ta-floor-start').value = state.floorConfig.floorStart || '';
     root.querySelector('#ta-floor-end').value = state.floorConfig.floorEnd || '';
     root.querySelector('#ta-floor-missing').value = state.floorConfig.missingFloors || '';
+    root.querySelector('#ta-floor-through').value = state.floorConfig.throughDoors || '';
 
     const hasCustom = String(state.floorConfig.floorStart || '').trim() !== '' && String(state.floorConfig.floorEnd || '').trim() !== '';
     const previewEl = root.querySelector('#ta-sampled-preview');
-    let previewText = `附表一抽查（${sampled.length} 层）：${sampled.join(', ')}`;
+    let previewText = `附表一抽查（${sampled.length} 行）：${sampled.join(', ')}`;
     if (!state.switches.over15Years) {
       previewText += '（未超15年，A1.2.7.2全"-"）';
     }
-    if (hasCustom && floorList.length !== pageN) {
-      previewText += ` | ⚠ 真实层共 ${floorList.length} 层 ≠ 页面[层]=${pageN}`;
+    const targetCount = hasThrough ? pageDoors : pageN;
+    const targetLabel = hasThrough ? `门=${pageDoors}` : `层=${pageN}`;
+    if ((hasCustom || hasThrough) && floorList.length !== targetCount) {
+      previewText += ` | ⚠ 共 ${floorList.length} ≠ 页面[${targetLabel}]`;
       previewEl.style.color = '#b45309';
-    } else if (hasCustom) {
-      previewText += ` | 真实层共 ${floorList.length} 层`;
+    } else if (hasCustom || hasThrough) {
+      previewText += ` | 共 ${floorList.length} 匹配页面`;
       previewEl.style.color = '#15803d';
     } else {
       previewEl.style.color = '#64748b';
@@ -1199,7 +1298,7 @@
       }
     }
 
-    // 3. 同步真实楼层站
+    // 3. 同步真实楼层站与贯通门
     if (rec.floorStart && rec.floorEnd) {
       state.floorConfig.floorStart = String(rec.floorStart);
       state.floorConfig.floorEnd = String(rec.floorEnd);
@@ -1209,6 +1308,7 @@
       state.floorConfig.floorEnd = '';
       state.floorConfig.missingFloors = '';
     }
+    state.floorConfig.throughDoors = String(rec.throughDoors || '');
 
     renderSwitches();
   }
@@ -1374,11 +1474,23 @@
       state.defaults.instrument = root.querySelector('#ta-def-instrument').value;
       state.defaults.note = root.querySelector('#ta-def-note').value;
       state.defaults.inspectionDate = root.querySelector('#ta-def-date').value;
+      state.defaults.syncAllDates = root.querySelector('#ta-opt-sync-dates').checked;
+      state.defaults.fillDashForEmpty = root.querySelector('#ta-opt-dash-empty').checked;
+      state.defaults.forceRemarkDash = root.querySelector('#ta-opt-force-remark').checked;
+      updateNextDatePreview();
       storageSet({ [STORAGE_KEYS.DEFAULTS]: state.defaults });
     };
     ['#ta-def-instrument', '#ta-def-note', '#ta-def-date'].forEach((sel) => {
       root.querySelector(sel).addEventListener('input', saveDefaults);
       root.querySelector(sel).addEventListener('change', saveDefaults);
+    });
+    ['#ta-opt-sync-dates', '#ta-opt-dash-empty', '#ta-opt-force-remark'].forEach((sel) => {
+      root.querySelector(sel).addEventListener('change', saveDefaults);
+    });
+    root.querySelector('#ta-btn-fill-inst').addEventListener('click', () => {
+      root.querySelector('#ta-def-instrument').value = DEFAULT_INSTRUMENT_PRESET;
+      saveDefaults();
+      showStatus('已填入常用仪器组（可按需删改）', 'info');
     });
 
     const saveAppendix = () => {
@@ -1401,6 +1513,10 @@
     });
     root.querySelector('#ta-floor-missing').addEventListener('input', (e) => {
       state.floorConfig.missingFloors = e.target.value.trim();
+      renderAppendixInputs();
+    });
+    root.querySelector('#ta-floor-through').addEventListener('input', (e) => {
+      state.floorConfig.throughDoors = e.target.value.trim();
       renderAppendixInputs();
     });
 

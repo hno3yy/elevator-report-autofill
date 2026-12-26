@@ -721,6 +721,14 @@
             </div>
             <input type="text" id="inpMissingFloors" placeholder="其他缺层，如 3,4 或 2 3 4" autocomplete="off" />
           </div>
+          <div class="field" style="margin-top:8px;">
+            <div class="field-label"><span>贯通门（选填，双开门附加行）</span></div>
+            <div class="floor-row">
+              <button type="button" class="chip" data-through="+1" style="height:44px;white-space:nowrap;">+1</button>
+              <button type="button" class="chip" data-through="+2" style="height:44px;white-space:nowrap;">+2</button>
+              <input type="text" id="inpThroughDoors" placeholder="如 +1 或 +1,+2" autocomplete="off" />
+            </div>
+          </div>
         </section>
 
         <!-- 3. 核心必看配置（动态联动） -->
@@ -857,7 +865,6 @@
           label: '紧急电动',
           key: 'emergencyOps',
           cols: 2,
-          showIf: (sw) => sw.machineRoom === 'with_room',
           options: [
             { value: 'yes', label: '有' },
             { value: 'no', label: '无' }
@@ -986,6 +993,27 @@
         return Array.from(set).sort((a, b) => a - b).join(',');
       }
 
+      function parseThrough(input) {
+        const out = [];
+        const seen = new Set();
+        String(input || '')
+          .split(/[\s,，、;/]+/)
+          .forEach((tok) => {
+            let t = tok.trim().replace(/层|门$/g, '');
+            if (!t) return;
+            if (/^\d+$/.test(t)) t = `+${t}`;
+            if (!seen.has(t)) {
+              seen.add(t);
+              out.push(t);
+            }
+          });
+        return out;
+      }
+
+      function formatThrough(input) {
+        return parseThrough(input).join(',');
+      }
+
       function buildFloorList(rec) {
         const s = parseInt(rec.floorStart, 10);
         const e = parseInt(rec.floorEnd, 10);
@@ -997,14 +1025,15 @@
           out.push(f);
           if (out.length >= 200) break;
         }
-        return out;
+        return out.concat(parseThrough(rec.throughDoors));
       }
 
       function floorText(rec) {
         const list = buildFloorList(rec);
         if (!list.length) return '';
         const miss = rec.missingFloors ? ` 无${rec.missingFloors}` : '';
-        return `${rec.floorStart}~${rec.floorEnd}${miss} · ${list.length}层`;
+        const th = rec.throughDoors ? ` ${rec.throughDoors}` : '';
+        return `${rec.floorStart}~${rec.floorEnd}${miss}${th} · ${list.length}${th ? '门' : '层'}`;
       }
 
       function makeTags(rec) {
@@ -1014,8 +1043,8 @@
         tags.push({ t: sw.machineRoom === 'mrl' ? '无机房' : '有机房', c: 'tag-teal' });
         tags.push({ t: sw.suspensionType === 'belt' ? '包覆带' : '钢丝绳', c: 'tag-blue' });
         if (sw.drumBrake) tags.push({ t: '鼓式', c: 'tag-warn' });
+        if (sw.emergencyOps === 'no') tags.push({ t: '无紧急电动', c: '' });
         if (sw.machineRoom === 'with_room') {
-          if (sw.emergencyOps === 'no') tags.push({ t: '无紧急电动', c: '' });
           if (sw.handwheel === 'no_wheel') tags.push({ t: '无盘车轮', c: '' });
           else if (sw.handwheel === 'no_electric') tags.push({ t: '盘车无电气', c: '' });
         }
@@ -1144,6 +1173,7 @@
           floorStart: '',
           floorEnd: '',
           missingFloors: '',
+          throughDoors: '',
           switches: Object.assign({}, DEFAULT_SWITCHES),
           overrides: {},
           note: '',
@@ -1189,6 +1219,7 @@
         }
         $('#inpFloorEnd').value = draft.floorEnd || '';
         $('#inpMissingFloors').value = draft.missingFloors || '';
+        $('#inpThroughDoors').value = draft.throughDoors || '';
         $('#inpCompany').value = draft.projectName || '';
         $('#inpUnitLabel').value = draft.unitLabel || '';
         $('#inpNote').value = draft.note || '';
@@ -1220,6 +1251,7 @@
         draft.floorStart = getCurrentFloorStart();
         draft.floorEnd = $('#inpFloorEnd').value.trim();
         draft.missingFloors = formatMissing(parseMissing($('#inpMissingFloors').value));
+        draft.throughDoors = formatThrough($('#inpThroughDoors').value);
         draft.note = $('#inpNote').value.trim();
       }
 
@@ -1248,10 +1280,15 @@
         document.querySelectorAll('[data-miss]').forEach((btn) => {
           btn.classList.toggle('active', missSet.has(parseInt(btn.getAttribute('data-miss'), 10)));
         });
+        const thList = parseThrough($('#inpThroughDoors').value);
+        document.querySelectorAll('[data-through]').forEach((btn) => {
+          btn.classList.toggle('active', thList.includes(btn.getAttribute('data-through')));
+        });
         const ft = floorText({
           floorStart: curStart,
           floorEnd: $('#inpFloorEnd').value.trim(),
-          missingFloors: formatMissing(missSet)
+          missingFloors: formatMissing(missSet),
+          throughDoors: thList.join(',')
         });
         $('#floorBadge').textContent = ft || '未填';
       }
@@ -1361,7 +1398,6 @@
         const rec = JSON.parse(JSON.stringify(draft));
         rec.deviceId = rec.unitLabel;
         if (rec.switches.machineRoom === 'mrl') {
-          rec.switches.emergencyOps = 'yes';
           rec.switches.handwheel = 'with_wheel';
         }
         if (rec.switches.suspensionType === 'belt') {
@@ -1451,7 +1487,20 @@
         });
       });
 
-      ['#inpFloorStart', '#inpFloorEnd', '#inpMissingFloors', '#inpUnitLabel', '#inpNote'].forEach((sel) => {
+      document.querySelectorAll('[data-through]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const tok = btn.getAttribute('data-through');
+          const arr = parseThrough($('#inpThroughDoors').value);
+          const idx = arr.indexOf(tok);
+          if (idx >= 0) arr.splice(idx, 1);
+          else arr.push(tok);
+          $('#inpThroughDoors').value = arr.join(',');
+          renderFloorSection();
+          renderPreview();
+        });
+      });
+
+      ['#inpFloorStart', '#inpFloorEnd', '#inpMissingFloors', '#inpThroughDoors', '#inpUnitLabel', '#inpNote'].forEach((sel) => {
         $(sel).addEventListener('input', () => {
           renderFloorSection();
           renderPreview();

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'elevator-autofill-checklist-v2';
+const CACHE_NAME = 'elevator-autofill-checklist-v2.1';
 const ASSETS = [
   './',
   './index.html',

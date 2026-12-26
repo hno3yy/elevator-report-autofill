@@ -41,7 +41,7 @@
     sideGapMax: 25.0,
     lockDepthMin: 7.8,
     lockDepthMax: 8.5,
-    floorLabelFormat: 'with_unit' // 'with_unit' ('1层') | 'plain' ('1')
+    floorLabelFormat: 'plain' // 'plain' ('1', '-2', '+1') | 'with_unit' ('1层')
   };
 
   const DASH_RULES = {
@@ -80,18 +80,22 @@
       '[JYJG-1.2.3.4-4]'
     ],
     node3_before2024: [
+      '[JYJG-1.2.4.1]',
       '[JYJG-1.2.4.3-1]',
       '[JYJG-1.2.5.2-包-2]',
       '[JYJG-1.2.5.2-包-3]',
       '[JYJG-1.2.6.9]',
-      '[JYJG-1.2.7.7-2]'
+      '[JYJG-1.2.7.7-2]',
+      '[JYJG-1.3.7-3]'
+    ],
+    nonMetalPulley_before2024: [
+      '[JYJG-1.2.5.7-1]',
+      '[JYJG-1.2.5.7-2]'
     ],
     machineRoom_with_room: [
       '[JYJG-1.2.3.10-1]'
     ],
     machineRoom_mrl: [
-      '[JYJG-1.2.3.9-1]',
-      '[JYJG-1.2.3.9-2]',
       '[JYJG-1.2.4.7-3]',
       '[JYJG-1.2.4.7-4]'
     ],
@@ -306,12 +310,14 @@
 
     if (s.machineRoom === 'with_room') {
       add(DASH_RULES.machineRoom_with_room);
-      if (s.emergencyOps === 'no') add(DASH_RULES.noEmergencyOps);
       if (s.handwheel === 'no_wheel') add(DASH_RULES.handwheel_no_wheel);
       else if (s.handwheel === 'no_electric') add(DASH_RULES.handwheel_no_electric);
     } else if (s.machineRoom === 'mrl') {
       add(DASH_RULES.machineRoom_mrl);
     }
+
+    // 紧急电动运行独立于有机房/无机房，均可能配备或未配备
+    if (s.emergencyOps === 'no') add(DASH_RULES.noEmergencyOps);
 
     if (s.bufferType === 'polyurethane' || s.bufferType === 'spring') {
       add(DASH_RULES.buffer_non_hydraulic);
@@ -321,6 +327,9 @@
       add(DASH_RULES.suspension_wire_rope);
       if (s.sheaveType !== 'non_metal') {
         add(DASH_RULES.noNonMetalPulley);
+      } else if (s.node3_before2024) {
+        // 未经 2023 新规监检的非金属反绳轮，仅 (3)(4) 打 √，(1)(2) 置 -
+        add(DASH_RULES.nonMetalPulley_before2024);
       }
     } else if (s.suspensionType === 'belt') {
       add(DASH_RULES.suspension_belt);
@@ -359,7 +368,33 @@
     return Array.from(set).sort((a, b) => a - b).join(',');
   }
 
-  function buildRealFloorList({ floorStart, floorEnd, missingFloors, totalFloors } = {}) {
+  function parseThroughDoors(input) {
+    const out = [];
+    const seen = new Set();
+    if (!input) return out;
+    const rawList = Array.isArray(input)
+      ? input
+      : String(input).split(/[\s,，、;/]+/);
+    for (const token of rawList) {
+      let t = String(token || '').trim().replace(/层|门$/g, '');
+      if (!t) continue;
+      if (/^\d+$/.test(t)) {
+        t = `+${t}`;
+      }
+      if (!/^\+\d+$/.test(t) && !/^[A-Za-z0-9+\-]+$/.test(t)) continue;
+      if (!seen.has(t)) {
+        seen.add(t);
+        out.push(t);
+      }
+    }
+    return out;
+  }
+
+  function formatThroughDoors(input) {
+    return parseThroughDoors(input).join(',');
+  }
+
+  function buildRealFloorList({ floorStart, floorEnd, missingFloors, throughDoors, totalFloors } = {}) {
     const startRaw = floorStart !== undefined && floorStart !== null && String(floorStart).trim() !== ''
       ? parseInt(String(floorStart).trim(), 10)
       : NaN;
@@ -367,60 +402,78 @@
       ? parseInt(String(floorEnd).trim(), 10)
       : NaN;
 
+    let base = [];
     if (Number.isFinite(startRaw) && Number.isFinite(endRaw) && startRaw !== 0 && endRaw !== 0 && startRaw <= endRaw) {
       const missing = parseMissingFloors(missingFloors);
-      const list = [];
       for (let f = startRaw; f <= endRaw; f++) {
         if (f === 0) continue; // 自动跳过不存在的 0 层
         if (missing.has(f)) continue;
-        list.push(f);
-        if (list.length >= 200) break; // 防御上限
+        base.push(f);
+        if (base.length >= 200) break;
       }
-      if (list.length > 0) return list;
     }
 
-    const n = Math.max(1, parseInt(totalFloors, 10) || 1);
-    const list = [];
-    for (let f = 1; f <= n; f++) list.push(f);
-    return list;
+    if (base.length === 0) {
+      const n = Math.max(1, parseInt(totalFloors, 10) || 1);
+      for (let f = 1; f <= n; f++) base.push(f);
+    }
+
+    const extras = parseThroughDoors(throughDoors);
+    if (extras.length > 0) {
+      return base.concat(extras);
+    }
+    return base;
+  }
+
+  function isThroughDoorToken(val) {
+    return typeof val === 'string' && val.startsWith('+');
   }
 
   function sampleRealFloors(floorList) {
-    const list = Array.isArray(floorList) && floorList.length > 0 ? floorList : [1];
-    const len = list.length;
-    if (len === 1) return [list[0]];
-    if (len === 2) return [list[0], list[1]];
+    const full = Array.isArray(floorList) && floorList.length > 0 ? floorList : [1];
+    const regular = full.filter((f) => !isThroughDoorToken(f));
+    const extras = full.filter((f) => isThroughDoorToken(f));
 
-    const k = Math.ceil((len - 2) * 0.2);
-    const chosenIdx = new Set([0, len - 1]);
-    const step = (len - 1) / (k + 1);
+    if (regular.length === 0) return extras.slice();
+    const len = regular.length;
+    let pickedRegular;
+    if (len === 1) {
+      pickedRegular = [regular[0]];
+    } else if (len === 2) {
+      pickedRegular = [regular[0], regular[1]];
+    } else {
+      const k = Math.ceil((len - 2) * 0.2);
+      const chosenIdx = new Set([0, len - 1]);
+      const step = (len - 1) / (k + 1);
 
-    for (let i = 1; i <= k; i++) {
-      let target = Math.round(i * step);
-      target = Math.max(1, Math.min(len - 2, target));
-      if (!chosenIdx.has(target)) {
-        chosenIdx.add(target);
-      } else {
-        let picked = null;
-        for (let offset = 1; offset < len; offset++) {
-          const up = target + offset;
-          const down = target - offset;
-          if (up <= len - 2 && !chosenIdx.has(up)) {
-            picked = up;
-            break;
+      for (let i = 1; i <= k; i++) {
+        let target = Math.round(i * step);
+        target = Math.max(1, Math.min(len - 2, target));
+        if (!chosenIdx.has(target)) {
+          chosenIdx.add(target);
+        } else {
+          let picked = null;
+          for (let offset = 1; offset < len; offset++) {
+            const up = target + offset;
+            const down = target - offset;
+            if (up <= len - 2 && !chosenIdx.has(up)) {
+              picked = up;
+              break;
+            }
+            if (down >= 1 && !chosenIdx.has(down)) {
+              picked = down;
+              break;
+            }
           }
-          if (down >= 1 && !chosenIdx.has(down)) {
-            picked = down;
-            break;
-          }
+          if (picked !== null) chosenIdx.add(picked);
         }
-        if (picked !== null) chosenIdx.add(picked);
       }
+      pickedRegular = Array.from(chosenIdx)
+        .sort((a, b) => a - b)
+        .map((idx) => regular[idx]);
     }
 
-    return Array.from(chosenIdx)
-      .sort((a, b) => a - b)
-      .map((idx) => list[idx]);
+    return pickedRegular.concat(extras);
   }
 
   function sampleFloors(totalFloors) {
@@ -447,23 +500,25 @@
   }
 
   function formatFloorLabel(floorNum, floorLabelFormat) {
-    return floorLabelFormat === 'plain' ? String(floorNum) : `${floorNum}层`;
+    if (isThroughDoorToken(floorNum)) return String(floorNum);
+    return floorLabelFormat === 'with_unit' ? `${floorNum}层` : String(floorNum);
   }
 
-  function formatFloorRangeText({ floorStart, floorEnd, missingFloors, totalFloors }) {
-    const list = buildRealFloorList({ floorStart, floorEnd, missingFloors, totalFloors });
+  function formatFloorRangeText({ floorStart, floorEnd, missingFloors, throughDoors, totalFloors }) {
+    const list = buildRealFloorList({ floorStart, floorEnd, missingFloors, throughDoors, totalFloors });
     const hasCustom = String(floorStart ?? '').trim() !== '' && String(floorEnd ?? '').trim() !== '';
     const missStr = formatMissingFloors(missingFloors);
+    const extraStr = formatThroughDoors(throughDoors);
     if (!hasCustom) {
-      return `1~${list.length}层`;
+      return `1~${list.length}${extraStr ? ` ${extraStr}` : ''}`;
     }
-    return `${floorStart}~${floorEnd}${missStr ? ` 无${missStr}` : ''} · ${list.length}层`;
+    return `${floorStart}~${floorEnd}${missStr ? ` 无${missStr}` : ''}${extraStr ? ` ${extraStr}` : ''} · ${list.length}${extraStr ? '门' : '层'}`;
   }
 
   function generateAppendix1Rows(opts = {}) {
     const baseList = Array.isArray(opts.floorList) && opts.floorList.length
       ? opts.floorList
-      : buildRealFloorList({ totalFloors: opts.totalFloors });
+      : buildRealFloorList({ totalFloors: opts.totalFloors, throughDoors: opts.throughDoors });
     const floors = Array.isArray(opts.floors) && opts.floors.length
       ? opts.floors
       : sampleRealFloors(baseList);
@@ -471,7 +526,7 @@
     const over15GapMode = opts.over15GapMode === 'check' ? 'check' : 'number';
     const isFreight = Boolean(opts.isFreight);
     const doorType = opts.doorType === 'side' ? 'side' : 'center';
-    const floorLabelFormat = opts.floorLabelFormat || 'with_unit';
+    const floorLabelFormat = opts.floorLabelFormat || 'plain';
     const rng = opts.rng;
 
     const gapMin = opts.gapMin !== undefined
@@ -515,10 +570,10 @@
   function generateAppendix2Rows(opts = {}) {
     const baseList = Array.isArray(opts.floorList) && opts.floorList.length
       ? opts.floorList
-      : buildRealFloorList({ totalFloors: opts.totalFloors });
+      : buildRealFloorList({ totalFloors: opts.totalFloors, throughDoors: opts.throughDoors });
     const lockMin = opts.lockMin !== undefined ? Number(opts.lockMin) : DEFAULT_APPENDIX_SETTINGS.lockDepthMin;
     const lockMax = opts.lockMax !== undefined ? Number(opts.lockMax) : DEFAULT_APPENDIX_SETTINGS.lockDepthMax;
-    const floorLabelFormat = opts.floorLabelFormat || 'with_unit';
+    const floorLabelFormat = opts.floorLabelFormat || 'plain';
     const rng = opts.rng;
 
     return baseList.map((f) => [
@@ -607,6 +662,7 @@
       const missingFloors = Array.isArray(item.missingFloors)
         ? formatMissingFloors(item.missingFloors)
         : formatMissingFloors(item.missingFloors || '');
+      const throughDoors = formatThroughDoors(item.throughDoors || '');
 
       // 从记录内联 safetyManager 补充到 unitMeta（如果存在）
       if (projectName && item.safetyManager) {
@@ -626,6 +682,7 @@
         floorStart,
         floorEnd,
         missingFloors,
+        throughDoors,
         switches,
         overrides,
         savedAt: item.savedAt || ''
@@ -786,6 +843,22 @@
     return `${m[1]}年${String(m[2]).padStart(2, '0')}月${String(m[3]).padStart(2, '0')}日`;
   }
 
+  function calcNextInspectionMonth(isoOrDate) {
+    if (isoOrDate instanceof Date) {
+      return `${isoOrDate.getFullYear() + 1}年${String(isoOrDate.getMonth() + 1).padStart(2, '0')}月`;
+    }
+    const m = String(isoOrDate || '').match(/^(\d{4})-(\d{1,2})(?:-\d{1,2})?$/);
+    if (m) {
+      return `${parseInt(m[1], 10) + 1}年${String(m[2]).padStart(2, '0')}月`;
+    }
+    const now = new Date();
+    return `${now.getFullYear() + 1}年${String(now.getMonth() + 1).padStart(2, '0')}月`;
+  }
+
+  function getNextInspectionLabel(over15Years) {
+    return over15Years ? '下次检验日期' : '下次检测日期';
+  }
+
   return {
     DEFAULT_SWITCHES,
     DEFAULT_APPENDIX_SETTINGS,
@@ -800,6 +873,8 @@
     computeDashMetaList,
     parseMissingFloors,
     formatMissingFloors,
+    parseThroughDoors,
+    formatThroughDoors,
     buildRealFloorList,
     sampleRealFloors,
     sampleFloors,
@@ -817,6 +892,8 @@
     matchRecord,
     formatDateCn,
     formatDateIso,
-    isoToCnDate
+    isoToCnDate,
+    calcNextInspectionMonth,
+    getNextInspectionLabel
   };
 });
