@@ -429,10 +429,11 @@
     return typeof val === 'string' && val.startsWith('+');
   }
 
-  function sampleRealFloors(floorList) {
+  function sampleRealFloors(floorList, options = {}) {
     const full = Array.isArray(floorList) && floorList.length > 0 ? floorList : [1];
     const regular = full.filter((f) => !isThroughDoorToken(f));
     const extras = full.filter((f) => isThroughDoorToken(f));
+    const baseFloor = options && options.baseFloor !== undefined ? options.baseFloor : 1;
 
     if (regular.length === 0) return extras.slice();
     const len = regular.length;
@@ -442,32 +443,42 @@
     } else if (len === 2) {
       pickedRegular = [regular[0], regular[1]];
     } else {
-      const k = Math.ceil((len - 2) * 0.2);
       const chosenIdx = new Set([0, len - 1]);
-      const step = (len - 1) / (k + 1);
+      if (baseFloor !== null && baseFloor !== '') {
+        const bIdx = regular.indexOf(Number(baseFloor));
+        if (bIdx > 0 && bIdx < len - 1) {
+          chosenIdx.add(bIdx);
+        }
+      }
 
+      const remaining = [];
+      for (let i = 0; i < len; i++) {
+        if (!chosenIdx.has(i)) remaining.push(i);
+      }
+
+      const k = Math.ceil(remaining.length * 0.2);
       for (let i = 1; i <= k; i++) {
-        let target = Math.round(i * step);
-        target = Math.max(1, Math.min(len - 2, target));
-        if (!chosenIdx.has(target)) {
-          chosenIdx.add(target);
+        let pos = Math.round(((i - 0.5) * remaining.length) / k);
+        pos = Math.max(0, Math.min(remaining.length - 1, pos));
+        const idx = remaining[pos];
+        if (!chosenIdx.has(idx)) {
+          chosenIdx.add(idx);
         } else {
-          let picked = null;
-          for (let offset = 1; offset < len; offset++) {
-            const up = target + offset;
-            const down = target - offset;
-            if (up <= len - 2 && !chosenIdx.has(up)) {
-              picked = up;
+          for (let offset = 1; offset < remaining.length; offset++) {
+            const up = pos + offset;
+            const down = pos - offset;
+            if (up < remaining.length && !chosenIdx.has(remaining[up])) {
+              chosenIdx.add(remaining[up]);
               break;
             }
-            if (down >= 1 && !chosenIdx.has(down)) {
-              picked = down;
+            if (down >= 0 && !chosenIdx.has(remaining[down])) {
+              chosenIdx.add(remaining[down]);
               break;
             }
           }
-          if (picked !== null) chosenIdx.add(picked);
         }
       }
+
       pickedRegular = Array.from(chosenIdx)
         .sort((a, b) => a - b)
         .map((idx) => regular[idx]);
@@ -521,7 +532,7 @@
       : buildRealFloorList({ totalFloors: opts.totalFloors, throughDoors: opts.throughDoors });
     const floors = Array.isArray(opts.floors) && opts.floors.length
       ? opts.floors
-      : sampleRealFloors(baseList);
+      : sampleRealFloors(baseList, { baseFloor: opts.baseFloor });
     const over15Years = Boolean(opts.over15Years);
     const over15GapMode = opts.over15GapMode === 'check' ? 'check' : 'number';
     const isFreight = Boolean(opts.isFreight);
@@ -643,6 +654,8 @@
 
     if (Array.isArray(parsed)) {
       list = parsed;
+    } else if (parsed && typeof parsed === 'object' && parsed.type === 'presync_tasks') {
+      throw new Error('这是电脑端导出的「待检任务包」，请先导入手机端现场核对后再导出回传包');
     } else if (parsed && Array.isArray(parsed.records)) {
       list = parsed.records;
       if (parsed.unitMeta && typeof parsed.unitMeta === 'object') {
@@ -752,13 +765,18 @@
     return parseImportedPayload(raw).records;
   }
 
-  function matchFromPool(pool, pageIds, isSameCompany) {
-    const candidates = [
+  function findAllMatchesInPool(pool, pageIds, isSameCompany, opts = {}) {
+    const strongOnly = Boolean(opts.strongOnly);
+    const candidatesRaw = [
       { field: '使用登记证编号', raw: pageIds && pageIds.certNo },
       { field: '注册代码', raw: pageIds && pageIds.regCode },
-      { field: '产品编号', raw: pageIds && pageIds.productNo },
-      { field: '单位内编号', raw: pageIds && pageIds.unitNo }
-    ]
+      { field: '产品编号', raw: pageIds && pageIds.productNo }
+    ];
+    if (isSameCompany && !strongOnly) {
+      candidatesRaw.push({ field: '单位内编号', raw: pageIds && pageIds.unitNo });
+    }
+
+    const candidates = candidatesRaw
       .map((c) => ({
         field: c.field,
         raw: String(c.raw || '').trim(),
@@ -767,46 +785,52 @@
       }))
       .filter((c) => c.strict.length > 0);
 
-    if (!candidates.length || !pool.length) return null;
+    if (!candidates.length || !pool.length) return [];
 
-    // 1. 严格精确匹配（登记证/注册代码/产品号/单位内编号 vs certNo/regCode/productNo/deviceId/unitLabel）
+    // 1. 严格精确匹配（跨单位不允许短梯号/unitLabel，且长度至少 6）
+    const exactHits = [];
+    const exactSeen = new Set();
     for (const cand of candidates) {
+      if (!isSameCompany && cand.strict.length < 6) continue;
       for (const rec of pool) {
-        const keys = [rec.certNo, rec.regCode, rec.productNo, rec.deviceId, rec.unitLabel]
-          .map(normalizeStrict)
-          .filter(Boolean);
-        if (keys.includes(cand.strict)) {
-          return {
+        const recKeyFields = [rec.certNo, rec.regCode, rec.productNo, rec.deviceId];
+        if (isSameCompany && !strongOnly) recKeyFields.push(rec.unitLabel);
+        const keys = recKeyFields.map(normalizeStrict).filter(Boolean);
+        if (keys.includes(cand.strict) && !exactSeen.has(rec._idx)) {
+          exactSeen.add(rec._idx);
+          exactHits.push({
             record: rec,
             index: rec._idx !== undefined ? rec._idx : -1,
             matchType: 'exact',
             sameCompany: isSameCompany,
             matchedField: cand.field,
             matchedValue: cand.raw
-          };
+          });
         }
       }
     }
+    if (exactHits.length > 0) return exactHits;
+    if (strongOnly) return [];
 
-    // 2. 同单位下支持短梯号/后缀宽松匹配（如 "1号梯"、"L8"、"7501"）
-    const minLen = isSameCompany ? 2 : 4;
+    // 2. 同单位下支持短梯号/后缀宽松匹配；跨单位至少 6 位
+    const minLen = isSameCompany ? 2 : 6;
+    const fuzzyHits = [];
+    const fuzzySeen = new Set();
     for (const cand of candidates) {
       for (const rec of pool) {
-        const recKeys = [
-          { src: rec.deviceId, strict: normalizeStrict(rec.deviceId), loose: normalizeId(rec.deviceId) },
-          { src: rec.unitLabel, strict: normalizeStrict(rec.unitLabel), loose: normalizeId(rec.unitLabel) }
-        ].filter((k) => k.strict.length > 0);
+        const recKeyObjs = [
+          { src: rec.deviceId, strict: normalizeStrict(rec.deviceId), loose: normalizeId(rec.deviceId) }
+        ];
+        if (isSameCompany) {
+          recKeyObjs.push({ src: rec.unitLabel, strict: normalizeStrict(rec.unitLabel), loose: normalizeId(rec.unitLabel) });
+        }
+        const recKeys = recKeyObjs.filter((k) => k.strict.length > 0);
 
+        let matched = false;
         for (const k of recKeys) {
-          if (k.strict.length >= minLen && (cand.strict.includes(k.strict) || k.strict.includes(cand.strict))) {
-            return {
-              record: rec,
-              index: rec._idx !== undefined ? rec._idx : -1,
-              matchType: isSameCompany ? 'company_fuzzy' : 'partial',
-              sameCompany: isSameCompany,
-              matchedField: cand.field,
-              matchedValue: cand.raw
-            };
+          if (k.strict.length >= minLen && cand.strict.length >= minLen && (cand.strict.includes(k.strict) || k.strict.includes(cand.strict))) {
+            matched = true;
+            break;
           }
           if (
             isSameCompany &&
@@ -814,14 +838,8 @@
             cand.loose.length >= 1 &&
             k.loose === cand.loose
           ) {
-            return {
-              record: rec,
-              index: rec._idx !== undefined ? rec._idx : -1,
-              matchType: 'company_fuzzy',
-              sameCompany: isSameCompany,
-              matchedField: cand.field,
-              matchedValue: cand.raw
-            };
+            matched = true;
+            break;
           }
           if (
             isSameCompany &&
@@ -829,41 +847,59 @@
             cand.loose.length >= 2 &&
             (cand.loose.includes(k.loose) || k.loose.includes(cand.loose))
           ) {
-            return {
+            matched = true;
+            break;
+          }
+        }
+        if (matched && !fuzzySeen.has(rec._idx)) {
+          fuzzySeen.add(rec._idx);
+          fuzzyHits.push({
+            record: rec,
+            index: rec._idx !== undefined ? rec._idx : -1,
+            matchType: isSameCompany ? 'company_fuzzy' : 'partial',
+            sameCompany: isSameCompany,
+            matchedField: cand.field,
+            matchedValue: cand.raw
+          });
+        }
+      }
+    }
+    if (fuzzyHits.length > 0) return fuzzyHits;
+
+    // 3. 备注包含匹配（仅同单位或长度 >= 6）
+    const noteMinLen = isSameCompany ? 4 : 6;
+    const noteHits = [];
+    const noteSeen = new Set();
+    for (const cand of candidates) {
+      for (const rec of pool) {
+        const noteNorm = normalizeStrict(rec.note);
+        if (noteNorm.length >= noteMinLen && cand.strict.length >= noteMinLen && (cand.strict.includes(noteNorm) || noteNorm.includes(cand.strict))) {
+          if (!noteSeen.has(rec._idx)) {
+            noteSeen.add(rec._idx);
+            noteHits.push({
               record: rec,
               index: rec._idx !== undefined ? rec._idx : -1,
-              matchType: 'company_fuzzy',
+              matchType: 'partial_note',
               sameCompany: isSameCompany,
               matchedField: cand.field,
               matchedValue: cand.raw
-            };
+            });
           }
         }
       }
     }
-
-    // 3. 备注包含匹配（长度 >= 4）
-    for (const cand of candidates) {
-      for (const rec of pool) {
-        const noteNorm = normalizeStrict(rec.note);
-        if (noteNorm.length >= 4 && (cand.strict.includes(noteNorm) || noteNorm.includes(cand.strict))) {
-          return {
-            record: rec,
-            index: rec._idx !== undefined ? rec._idx : -1,
-            matchType: 'partial_note',
-            sameCompany: isSameCompany,
-            matchedField: cand.field,
-            matchedValue: cand.raw
-          };
-        }
-      }
-    }
-
-    return null;
+    return noteHits;
   }
 
-  function matchRecord(records, pageIds) {
-    if (!Array.isArray(records) || records.length === 0) return null;
+  function matchFromPool(pool, pageIds, isSameCompany) {
+    const hits = findAllMatchesInPool(pool, pageIds, isSameCompany);
+    return hits.length === 1 ? hits[0] : null;
+  }
+
+  function matchRecordDetailed(records, pageIds) {
+    if (!Array.isArray(records) || records.length === 0) {
+      return { status: 'none', message: '暂无可匹配记录', candidates: [] };
+    }
     const indexed = records.map((r, i) => (r._idx !== undefined ? r : Object.assign({ _idx: i }, r)));
     const pageTaskId = pageIds && pageIds.declareSeListId ? String(pageIds.declareSeListId).trim() : '';
     const pageCodeParsed = parseAcceptanceCode(pageIds && pageIds.declareSeCode);
@@ -871,11 +907,31 @@
     const pageFlow = (pageIds && pageIds.flowNo) ? String(pageIds.flowNo).trim() : pageCodeParsed.flowNo;
     const pageCompany = pageIds && pageIds.companyName ? String(pageIds.companyName).trim() : '';
 
-    // 第 1 级：declareSeListId 任务主键精确匹配（100% 唯一）
+    // 第 1 级：declareSeListId 任务主键精确匹配
     if (pageTaskId) {
       const hit = indexed.find((r) => r.declareSeListId && String(r.declareSeListId).trim() === pageTaskId);
       if (hit) {
+        const recCode = parseAcceptanceCode(hit.declareSeCode).declareSeCode;
+        if (pageCode && recCode && recCode !== pageCode) {
+          return {
+            status: 'conflict',
+            message: `任务ID一致但受理编号冲突（页面 ${pageCode} vs 包内 ${recCode}），已禁止自动套用`,
+            record: hit,
+            index: hit._idx,
+            candidates: [hit]
+          };
+        }
+        if (hit.checked === false) {
+          return {
+            status: 'unchecked',
+            message: '命中当前任务，但手机端尚未保存核对，未自动套用',
+            record: hit,
+            index: hit._idx,
+            candidates: [hit]
+          };
+        }
         return {
+          status: 'matched',
           record: hit,
           index: hit._idx,
           matchType: 'task_id',
@@ -886,11 +942,31 @@
       }
     }
 
-    // 第 2 级：完整 15 位受理编号精确匹配（100% 唯一）
+    // 第 2 级：完整 15 位受理编号精确匹配
     if (pageCode) {
       const hit = indexed.find((r) => r.declareSeCode && parseAcceptanceCode(r.declareSeCode).declareSeCode === pageCode);
       if (hit) {
+        const recTaskId = hit.declareSeListId ? String(hit.declareSeListId).trim() : '';
+        if (pageTaskId && recTaskId && recTaskId !== pageTaskId) {
+          return {
+            status: 'conflict',
+            message: `受理编号一致但任务ID冲突（页面 ${pageTaskId} vs 包内 ${recTaskId}），已禁止自动套用`,
+            record: hit,
+            index: hit._idx,
+            candidates: [hit]
+          };
+        }
+        if (hit.checked === false) {
+          return {
+            status: 'unchecked',
+            message: '命中当前任务，但手机端尚未保存核对，未自动套用',
+            record: hit,
+            index: hit._idx,
+            candidates: [hit]
+          };
+        }
         return {
+          status: 'matched',
           record: hit,
           index: hit._idx,
           matchType: 'accept_code',
@@ -901,26 +977,80 @@
       }
     }
 
-    // 第 3 级：优先同流转单内匹配
-    if (pageFlow) {
-      const sameFlowPool = indexed.filter((r) => r.flowNo && r.flowNo === pageFlow);
+    // 区分“无冲突任务标识的手工录入”与“明显属于其他受理任务的记录”
+    const hasPageTask = Boolean(pageTaskId || pageCode);
+    const checkedPool = indexed.filter((r) => r.checked !== false);
+    const conflictingTaskPool = [];
+    const eligiblePool = [];
+    checkedPool.forEach((r) => {
+      const rTaskId = r.declareSeListId ? String(r.declareSeListId).trim() : '';
+      const rCode = parseAcceptanceCode(r.declareSeCode).declareSeCode;
+      const taskMismatch = hasPageTask && (
+        (rTaskId && (!pageTaskId || rTaskId !== pageTaskId)) ||
+        (rCode && (!pageCode || rCode !== pageCode))
+      );
+      if (taskMismatch) conflictingTaskPool.push(r);
+      else eligiblePool.push(r);
+    });
+
+    const resolveHits = (hits) => {
+      if (hits.length === 1) return Object.assign({ status: 'matched' }, hits[0]);
+      if (hits.length > 1) {
+        return {
+          status: 'ambiguous',
+          message: `命中 ${hits.length} 条候选记录，请从下拉列表手动核对选择`,
+          candidates: hits.map((h) => h.record)
+        };
+      }
+      return null;
+    };
+
+    // 第 3 级：同流转单内匹配
+    if (pageFlow && eligiblePool.length > 0) {
+      const sameFlowPool = eligiblePool.filter((r) => r.flowNo && r.flowNo === pageFlow);
       if (sameFlowPool.length > 0) {
-        const hit = matchFromPool(sameFlowPool, pageIds, true);
-        if (hit) return hit;
+        const res = resolveHits(findAllMatchesInPool(sameFlowPool, pageIds, true));
+        if (res) return res;
       }
     }
 
-    // 第 4 级：优先在同单位内匹配
-    if (pageCompany) {
-      const sameCompanyPool = indexed.filter((r) => r.projectName && companiesMatch(r.projectName, pageCompany));
+    // 第 4 级：同单位内匹配
+    if (pageCompany && eligiblePool.length > 0) {
+      const sameCompanyPool = eligiblePool.filter((r) => r.projectName && companiesMatch(r.projectName, pageCompany));
       if (sameCompanyPool.length > 0) {
-        const hit = matchFromPool(sameCompanyPool, pageIds, true);
-        if (hit) return hit;
+        const res = resolveHits(findAllMatchesInPool(sameCompanyPool, pageIds, true));
+        if (res) return res;
       }
     }
 
-    // 第 5 级：全局精确/模糊兜底
-    return matchFromPool(indexed, pageIds, false);
+    // 第 5 级：全局严格兜底（不允许跨单位短梯号/unitLabel）
+    if (eligiblePool.length > 0) {
+      const res = resolveHits(findAllMatchesInPool(eligiblePool, pageIds, false));
+      if (res) return res;
+    }
+
+    // 防串旧任务：若页面任务不在包中，但包内有同设备的其他受理任务，明确拦阻提示
+    if (conflictingTaskPool.length > 0) {
+      const wrongHits = findAllMatchesInPool(conflictingTaskPool, pageIds, false, { strongOnly: true });
+      if (wrongHits.length > 0) {
+        const other = wrongHits[0].record;
+        const otherTag = other.declareSeCode || other.declareSeListId || other.unitLabel;
+        return {
+          status: 'wrong_task',
+          message: `回传包缺少当前受理任务（仅存在同设备的另一条任务 ${otherTag}），已禁止自动套用`,
+          record: other,
+          index: other._idx,
+          candidates: wrongHits.map((h) => h.record)
+        };
+      }
+    }
+
+    return { status: 'none', message: '未匹配到当前任务', candidates: [] };
+  }
+
+  function matchRecord(records, pageIds) {
+    const res = matchRecordDetailed(records, pageIds);
+    return res && res.status === 'matched' ? res : null;
   }
 
   function formatDateCn(dateObj) {
@@ -992,6 +1122,7 @@
     parseAcceptanceCode,
     parseImportedPayload,
     parseImportedJson,
+    matchRecordDetailed,
     matchRecord,
     formatDateCn,
     formatDateIso,

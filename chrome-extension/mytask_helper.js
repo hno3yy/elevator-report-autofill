@@ -52,13 +52,14 @@
           flowMeta[flowNo] = {
             flowNo,
             companyName: r.companyName || '',
-            safetyManager: r.contactName || '',
+            contactName: r.contactName || '',
             contactPhone: r.contactPhone || ''
           };
         }
         if (r.companyName && !unitMeta[r.companyName]) {
           unitMeta[r.companyName] = {
-            safetyManager: r.contactName || ''
+            contactName: r.contactName || '',
+            contactPhone: r.contactPhone || ''
           };
         }
         return {

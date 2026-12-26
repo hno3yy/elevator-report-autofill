@@ -4,6 +4,7 @@
 
   const params = new URLSearchParams(window.location.search);
   const frameOid = params.get('frameOid') || '';
+  const docId = params.get('docId') || '';
   if (frameOid !== 'chaosheng_bwqx' && frameOid !== 'report_frame_table') return;
 
   const isAppendix1 = frameOid === 'chaosheng_bwqx';
@@ -54,7 +55,15 @@
     return new Promise((resolve) => {
       chrome.storage.local.get(['lastAppendixTables'], (res) => {
         const entry = res && res.lastAppendixTables && res.lastAppendixTables[frameOid];
-        resolve(entry && Array.isArray(entry.rows) ? entry.rows : null);
+        if (!entry || !Array.isArray(entry.rows)) {
+          resolve({ rows: null, error: '暂无缓存数据，请先在主表生成' });
+          return;
+        }
+        if (docId && entry.docId && String(entry.docId) !== String(docId)) {
+          resolve({ rows: null, error: '缓存属于另一份报告，请在当前主表重新生成附表' });
+          return;
+        }
+        resolve({ rows: entry.rows, error: '' });
       });
     });
   }
@@ -78,9 +87,9 @@
   }
 
   btnCopy.addEventListener('click', async () => {
-    const rows = await loadCachedRows();
+    const { rows, error } = await loadCachedRows();
     if (!rows || rows.length === 0) {
-      status.textContent = '暂无缓存数据，请先在主表生成';
+      status.textContent = error || '暂无缓存数据，请先在主表生成';
       return;
     }
     const ok = await copyTsv(rows);
@@ -88,9 +97,9 @@
   });
 
   btnFill.addEventListener('click', async () => {
-    const rows = await loadCachedRows();
+    const { rows, error } = await loadCachedRows();
     if (!rows || rows.length === 0) {
-      status.textContent = '暂无缓存数据，请先在主表生成';
+      status.textContent = error || '暂无缓存数据，请先在主表生成';
       return;
     }
     const reqId = `req_${Date.now()}_${Math.random()}`;

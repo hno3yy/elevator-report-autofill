@@ -1440,10 +1440,9 @@
           const meta = getSharedMeta(flowNo, unitName);
           const mgrText = meta.safetyManager ? `安全员：${esc(meta.safetyManager)}` : '未填安全员';
           const photoKey = getSharedPhotoKey(flowNo, unitName);
-          const insEntryKey = photoCache[photoKey] ? photoKey : (unitName && photoCache[`unit:${unitName}`] ? `unit:${unitName}` : photoKey);
-          const insEntry = photoCache[insEntryKey];
+          const insEntry = photoCache[photoKey];
           const insThumbHtml = insEntry && insEntry.dataUrl
-            ? `<div class="photo-thumb photo-thumb-sm" data-view-photo="${esc(insEntryKey)}"><img src="${insEntry.dataUrl}" alt="检验员" /></div>`
+            ? `<div class="photo-thumb photo-thumb-sm" data-view-photo="${esc(photoKey)}"><img src="${insEntry.dataUrl}" alt="检验员" /></div>`
             : '';
           const titleLine = flowNo
             ? `<div style="font-size:11px;color:#0f766e;font-weight:700;">流转单 ${esc(flowNo)}</div><div class="unit-name">${esc(unitName)}（${items.length} 台）</div>`
@@ -1511,7 +1510,7 @@
             const meta = getSharedMeta(mgrTargetFlowNo, mgrTargetUnit);
             $('#inpMgrModal').value = meta.safetyManager || '';
             const pKey = getSharedPhotoKey(mgrTargetFlowNo, mgrTargetUnit);
-            const ins = photoCache[pKey] || (mgrTargetUnit ? photoCache[`unit:${mgrTargetUnit}`] : null);
+            const ins = photoCache[pKey];
             modalInsPhoto = ins ? ins.dataUrl : '';
             modalInsSize = ins ? ins.sizeBytes : 0;
             renderModalInsThumb();
@@ -1578,12 +1577,12 @@
           draft.overrides = Object.assign({}, draft.overrides || {});
           $('#editorTitle').textContent = '编辑直梯';
         } else if (mode === 'copy' && source) {
-          draft = JSON.parse(JSON.stringify(source));
-          draft.id = uid();
-          draft.unitLabel = '';
-          draft.note = '';
-          draft.overrides = {};
-          draft.switches = Object.assign({}, DEFAULT_SWITCHES, draft.switches || {});
+          draft = createBlankDraft(source.projectName || '');
+          draft.floorStart = source.floorStart || '';
+          draft.floorEnd = source.floorEnd || '';
+          draft.missingFloors = source.missingFloors || '';
+          draft.throughDoors = source.throughDoors || '';
+          draft.switches = Object.assign({}, DEFAULT_SWITCHES, source.switches || {});
           $('#editorTitle').textContent = '复制配置新增';
           $('#copyBanner').classList.remove('hidden');
         } else if (mode === 'same-unit' && source) {
@@ -1639,7 +1638,7 @@
         draftDevSize = devP ? devP.sizeBytes : 0;
 
         const pKey = getSharedPhotoKey(draft.flowNo || '', draft.projectName);
-        const insP = photoCache[pKey] || (draft.projectName ? photoCache[`unit:${draft.projectName}`] : null);
+        const insP = photoCache[pKey];
         draftInsPhoto = insP ? insP.dataUrl : '';
         draftInsSize = insP ? insP.sizeBytes : 0;
 
@@ -1862,8 +1861,11 @@
           await PhotoDB.del(`rec:${rec.id}`);
         }
         if (draftInsPhoto) {
-          if (rec.flowNo) await PhotoDB.set(`flow:${rec.flowNo}`, draftInsPhoto, draftInsSize);
-          await PhotoDB.set(`unit:${rec.projectName}`, draftInsPhoto, draftInsSize);
+          if (rec.flowNo) {
+            await PhotoDB.set(`flow:${rec.flowNo}`, draftInsPhoto, draftInsSize);
+          } else if (rec.projectName) {
+            await PhotoDB.set(`unit:${rec.projectName}`, draftInsPhoto, draftInsSize);
+          }
         }
 
         if (editMode === 'edit' && editingId) {
@@ -2052,7 +2054,6 @@
         const pKey = getSharedPhotoKey(mgrTargetFlowNo, mgrTargetUnit);
         if (modalInsPhoto) {
           await PhotoDB.set(pKey, modalInsPhoto, modalInsSize);
-          if (mgrTargetUnit) await PhotoDB.set(`unit:${mgrTargetUnit}`, modalInsPhoto, modalInsSize);
         } else {
           await PhotoDB.del(pKey);
         }
@@ -2080,16 +2081,26 @@
             if (parsed.flowMeta && typeof parsed.flowMeta === 'object') {
               if (!store.flowMeta) store.flowMeta = {};
               Object.keys(parsed.flowMeta).forEach((k) => {
-                const fm = parsed.flowMeta[k];
+                const fm = parsed.flowMeta[k] || {};
                 const prev = store.flowMeta[k] || {};
-                store.flowMeta[k] = Object.assign({}, prev, fm, { safetyManager: prev.safetyManager || fm.safetyManager || '' });
+                store.flowMeta[k] = Object.assign({}, prev, {
+                  flowNo: fm.flowNo || prev.flowNo || k,
+                  companyName: fm.companyName || prev.companyName || '',
+                  contactName: fm.contactName || prev.contactName || '',
+                  contactPhone: fm.contactPhone || prev.contactPhone || '',
+                  safetyManager: prev.safetyManager || ''
+                });
               });
             }
             if (parsed.unitMeta && typeof parsed.unitMeta === 'object') {
               Object.keys(parsed.unitMeta).forEach((k) => {
-                const um = parsed.unitMeta[k];
+                const um = parsed.unitMeta[k] || {};
                 const prev = store.unitMeta[k] || {};
-                store.unitMeta[k] = Object.assign({}, prev, um, { safetyManager: prev.safetyManager || um.safetyManager || '' });
+                store.unitMeta[k] = Object.assign({}, prev, {
+                  contactName: um.contactName || prev.contactName || '',
+                  contactPhone: um.contactPhone || prev.contactPhone || '',
+                  safetyManager: prev.safetyManager || ''
+                });
               });
             }
 
@@ -2181,24 +2192,35 @@
         } catch (e) {}
       }
 
-      // 导出 v3 JSON（含 flowMeta + unitMeta + 压缩照片，同流转单检验员照只存 1 份）
+      // 导出 v3 JSON（仅导出已核对记录，同流转单检验员照严格按本批次隔离）
       $('#btnExportJson').addEventListener('click', () => {
         if (!store.records.length) {
           toast('列表为空，请先新增或导入电梯');
           return;
         }
+        const checkedRecords = store.records.filter((r) => r.checked !== false);
+        const uncheckedCount = store.records.length - checkedRecords.length;
+        if (!checkedRecords.length) {
+          toast('请先点开并保存至少 1 台已核对的电梯后再导出');
+          return;
+        }
+
         const now = new Date();
         const pad = (n) => String(n).padStart(2, '0');
         lastExportFilename = `电梯定检回传包_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.json`;
 
         const flowMetaExport = {};
+        const flowMetaTextOnly = {};
         const unitMetaExport = {};
+        const unitMetaTextOnly = {};
         let insCount = 0;
         let devCount = 0;
-        const flowSet = new Set(store.records.map((r) => r.flowNo).filter(Boolean));
+        const flowSet = new Set(checkedRecords.map((r) => r.flowNo).filter(Boolean));
         flowSet.forEach((fn) => {
-          const meta = Object.assign({}, (store.flowMeta && store.flowMeta[fn]) || {});
-          const ins = photoCache[`flow:${fn}`] || (meta.companyName ? photoCache[`unit:${meta.companyName}`] : null);
+          const base = Object.assign({}, (store.flowMeta && store.flowMeta[fn]) || {});
+          flowMetaTextOnly[fn] = Object.assign({}, base);
+          const meta = Object.assign({}, base);
+          const ins = photoCache[`flow:${fn}`];
           if (ins && ins.dataUrl) {
             meta.inspectorPhoto = ins.dataUrl;
             insCount += 1;
@@ -2206,18 +2228,20 @@
           flowMetaExport[fn] = meta;
         });
 
-        const unitSet = new Set(store.records.map((r) => r.projectName).filter(Boolean));
+        const unitSet = new Set(checkedRecords.filter((r) => !r.flowNo).map((r) => r.projectName).filter(Boolean));
         unitSet.forEach((u) => {
-          const meta = Object.assign({}, store.unitMeta[u] || {});
+          const base = Object.assign({}, (store.unitMeta && store.unitMeta[u]) || {});
+          unitMetaTextOnly[u] = Object.assign({}, base);
+          const meta = Object.assign({}, base);
           const ins = photoCache[`unit:${u}`];
           if (ins && ins.dataUrl) {
             meta.inspectorPhoto = ins.dataUrl;
-            if (!store.records.some((r) => r.projectName === u && r.flowNo)) insCount += 1;
+            insCount += 1;
           }
           unitMetaExport[u] = meta;
         });
 
-        const recordsWithPhotos = store.records.map((r) => {
+        const recordsWithPhotos = checkedRecords.map((r) => {
           const copy = Object.assign({}, r);
           const dev = photoCache[`rec:${r.id}`];
           if (dev && dev.dataUrl) {
@@ -2233,7 +2257,7 @@
           standard: 'TSG T7001-2023',
           hasPhotos: insCount > 0 || devCount > 0,
           exportedAt: now.toISOString(),
-          count: store.records.length,
+          count: checkedRecords.length,
           flowMeta: flowMetaExport,
           unitMeta: unitMetaExport,
           records: recordsWithPhotos
@@ -2245,19 +2269,20 @@
           standard: 'TSG T7001-2023',
           hasPhotos: false,
           exportedAt: now.toISOString(),
-          count: store.records.length,
-          flowMeta: store.flowMeta || {},
-          unitMeta: store.unitMeta || {},
-          records: store.records
+          count: checkedRecords.length,
+          flowMeta: flowMetaTextOnly,
+          unitMeta: unitMetaTextOnly,
+          records: checkedRecords
         }, null, 2);
 
         triggerDownloadJson(lastFullExportPayload, lastExportFilename);
 
         const totalBytes = new Blob([lastFullExportPayload]).size;
-        $('#exportSummary').textContent = `已打包 ${store.records.length} 台记录 · 检验员照 ${insCount} 张 + 设备照 ${devCount} 张 · 共 ${formatBytes(totalBytes)}`;
+        const skipTxt = uncheckedCount > 0 ? `（跳过 ${uncheckedCount} 台未核对）` : '';
+        $('#exportSummary').textContent = `已打包 ${checkedRecords.length} 台已核对记录${skipTxt} · 检验员照 ${insCount} 张 + 设备照 ${devCount} 张 · 共 ${formatBytes(totalBytes)}`;
         $('#exportTextarea').value = lastTextOnlyPayload;
         $('#exportModal').classList.remove('hidden');
-        toast(`已导出 ${store.records.length} 台记录`);
+        toast(`已导出 ${checkedRecords.length} 台已核对记录${skipTxt}`);
       });
 
       $('#btnDownloadAgain').addEventListener('click', () => {

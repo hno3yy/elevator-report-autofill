@@ -33,7 +33,8 @@
       syncAllDates: true,
       fillDashForEmpty: true,
       forceRemarkDash: false,
-      autoUploadPhotos: true
+      autoUploadAppendix: false,
+      autoUploadPhotos: false
     },
     appendix: Object.assign({}, Rules.DEFAULT_APPENDIX_SETTINGS),
     floorConfig: {
@@ -606,7 +607,7 @@
     return { floorList, totalFloors: floorList.length, sampledFloors, rows1, rows2 };
   }
 
-  async function fillAppendixTables() {
+  async function fillAppendixTables({ upload = false } = {}) {
     const { floorList, totalFloors, sampledFloors, rows1, rows2 } = generateCurrentAppendixData();
 
     const ta1 = document.getElementById('frmTab_Data_chaosheng_bwqx');
@@ -631,12 +632,19 @@
       div2.innerHTML = buildAppendix2PreviewHtml(rows2);
     }
 
+    const docId = (document.getElementById('hd_docId__') || {}).value || '';
+    const taskId = (state.photos.parentTask && state.photos.parentTask.declareSeListId) || '';
     await storageSet({
       [STORAGE_KEYS.LAST_APPENDIX_TABLES]: {
-        chaosheng_bwqx: { rows: rows1, updatedAt: Date.now() },
-        report_frame_table: { rows: rows2, updatedAt: Date.now() }
+        chaosheng_bwqx: { rows: rows1, docId, taskId, updatedAt: Date.now() },
+        report_frame_table: { rows: rows2, docId, taskId, updatedAt: Date.now() }
       }
     });
+
+    if (!upload) {
+      const localOnly = { ok: false, reason: 'skipped_upload', message: '仅本地预览/缓存（未上传服务器）' };
+      return { floorList, totalFloors, sampledFloors, rows1, rows2, sync1: localOnly, sync2: localOnly };
+    }
 
     const xls1 = Xls.buildAppendix1Xls(rows1);
     const xls2 = Xls.buildAppendix2Xls(rows2);
@@ -731,9 +739,10 @@
         updatedAt: new Date().toISOString()
       };
       await storageSet({ [STORAGE_KEYS.FLOW_PROFILES]: state.flowProfiles });
+      return true;
     }
     const key = String(companyName || '').trim();
-    if (!key) return Boolean(flowNo);
+    if (!key) return false;
     const hit = findCompanyProfileEntry(key);
     const targetKey = hit && hit.exact ? hit.key : key;
     const prev = state.companyProfiles[targetKey] || {};
@@ -750,9 +759,9 @@
 
   function syncInspectorPhotoFromCompany() {
     const flowNo = getActiveFlowNo();
-    const flowProf = flowNo ? state.flowProfiles[flowNo] : null;
-    if (flowProf && flowProf.inspectorPhoto) {
-      state.photos.inspectorPhoto = flowProf.inspectorPhoto;
+    if (flowNo) {
+      const flowProf = state.flowProfiles[flowNo];
+      state.photos.inspectorPhoto = (flowProf && flowProf.inspectorPhoto) || '';
       return;
     }
     const profile = getCompanyProfile(state.pageInfo.companyName);
@@ -803,18 +812,18 @@
     return { ok: false, message: (data && data.message) || '服务端拒绝上传' };
   }
 
-  async function uploadPhotosToPlatform({ force = false } = {}) {
+  async function uploadPhotosToPlatform({ force = false, includeDevice = true, includeInspector = true } = {}) {
     const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
     const items = [];
     const ts = Date.now();
-    if (state.photos.devicePhoto) {
+    if (includeDevice && state.photos.devicePhoto) {
       items.push({ label: '设备唯一性照', dataUrl: state.photos.devicePhoto, filename: `device_unique_${ts}.jpg` });
     }
-    if (state.photos.inspectorPhoto) {
+    if (includeInspector && state.photos.inspectorPhoto) {
       items.push({ label: '检验人员合照', dataUrl: state.photos.inspectorPhoto, filename: `inspectors_${ts}.jpg` });
     }
     if (items.length === 0) {
-      return { status: 'empty', message: '未就绪任何照片' };
+      return { status: 'empty', message: '未勾选或未就绪任何待传照片' };
     }
     if (!isHttp) {
       return { status: 'local', message: `离线预览模式：已就绪 ${items.length} 张照片（线上自动上传）` };
@@ -872,21 +881,27 @@
     }
 
     const devThumb = root.querySelector('#ta-thumb-device');
+    const devChk = root.querySelector('#ta-chk-photo-device');
     if (state.photos.devicePhoto) {
       devThumb.innerHTML = `<img src="${state.photos.devicePhoto}" alt="设备唯一性照" />`;
+      if (devChk) { devChk.disabled = false; devChk.checked = true; }
     } else {
       devThumb.textContent = '暂无设备照';
+      if (devChk) { devChk.disabled = true; devChk.checked = false; }
     }
 
     const insThumb = root.querySelector('#ta-thumb-inspector');
+    const insChk = root.querySelector('#ta-chk-photo-inspector');
     if (state.photos.inspectorPhoto) {
       insThumb.innerHTML = `<img src="${state.photos.inspectorPhoto}" alt="检验人员合照" />`;
+      if (insChk) { insChk.disabled = false; insChk.checked = true; }
     } else {
       insThumb.textContent = '暂无检验员照';
+      if (insChk) { insChk.disabled = true; insChk.checked = false; }
     }
 
     const autoCk = root.querySelector('#ta-opt-auto-upload-photos');
-    if (autoCk) autoCk.checked = state.defaults.autoUploadPhotos !== false;
+    if (autoCk) autoCk.checked = Boolean(state.defaults.autoUploadPhotos);
   }
 
   // ---------------- 主填充流程 ----------------
@@ -967,11 +982,12 @@
       }
 
       const companyRes = applyCompanyProfileIfEmpty(false);
-      const appRes = await fillAppendixTables();
+      const shouldUploadAppendix = Boolean(state.defaults.autoUploadAppendix);
+      const appRes = await fillAppendixTables({ upload: shouldUploadAppendix });
 
       let photoRes = null;
-      if (state.defaults.autoUploadPhotos !== false && (state.photos.devicePhoto || state.photos.inspectorPhoto)) {
-        photoRes = await uploadPhotosToPlatform({ force: false });
+      if (Boolean(state.defaults.autoUploadPhotos) && (state.photos.devicePhoto || state.photos.inspectorPhoto)) {
+        photoRes = await uploadPhotosToPlatform({ force: false, includeDevice: true, includeInspector: true });
       }
 
       const firstF = appRes.floorList[0];
@@ -994,11 +1010,15 @@
       }
 
       const isLocal = appRes.sync1.reason === 'local_file' && appRes.sync2.reason === 'local_file';
-      if (appRes.sync1.ok && appRes.sync2.ok) {
+      const isSkippedUpload = appRes.sync1.reason === 'skipped_upload' && appRes.sync2.reason === 'skipped_upload';
+      if (isSkippedUpload) {
+        lines.push('附表同步：仅更新本地预览与缓存（未上传服务器；确认后可点“生成并上传附表”）');
+        showStatus(lines.join('\n'), 'success');
+      } else if (appRes.sync1.ok && appRes.sync2.ok) {
         lines.push('附表同步：服务端导入成功并已刷新');
         showStatus(lines.join('\n'), 'success');
       } else if (isLocal) {
-        lines.push('附表同步：本地离线页面，已更新预览（线上自动上传服务端）');
+        lines.push('附表同步：本地离线页面，已更新预览');
         showStatus(lines.join('\n'), 'success');
       } else {
         const errTip = [
@@ -1023,7 +1043,7 @@
     <div class="ta-panel">
       <div class="ta-header">
         <div>
-          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.3.1</span></div>
+          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.4.0</span></div>
           <div class="ta-subtitle" id="ta-hdr-device">读取设备信息中...</div>
         </div>
         <button type="button" class="ta-icon-btn" id="ta-collapse-btn">收起</button>
@@ -1080,7 +1100,9 @@
           <input type="file" accept="image/*" class="ta-file-input" id="ta-file-photo-inspector">
           <div class="ta-photo-grid">
             <div class="ta-photo-slot">
-              <div class="ta-photo-slot-label">设备唯一性编号照</div>
+              <label class="ta-photo-slot-label" style="display:flex;align-items:center;justify-content:center;gap:4px;cursor:pointer;">
+                <input type="checkbox" id="ta-chk-photo-device" style="margin:0;">设备唯一性编号照
+              </label>
               <div class="ta-photo-thumb" id="ta-thumb-device" title="点击放大查看">暂无设备照</div>
               <div class="ta-photo-actions">
                 <button type="button" class="ta-btn" id="ta-btn-pick-device">选图</button>
@@ -1088,7 +1110,9 @@
               </div>
             </div>
             <div class="ta-photo-slot">
-              <div class="ta-photo-slot-label">检验人员合照(共用)</div>
+              <label class="ta-photo-slot-label" style="display:flex;align-items:center;justify-content:center;gap:4px;cursor:pointer;">
+                <input type="checkbox" id="ta-chk-photo-inspector" style="margin:0;">检验人员合照(本单)
+              </label>
               <div class="ta-photo-thumb" id="ta-thumb-inspector" title="点击放大查看">暂无检验员照</div>
               <div class="ta-photo-actions">
                 <button type="button" class="ta-btn" id="ta-btn-pick-inspector">选图</button>
@@ -1097,11 +1121,11 @@
             </div>
           </div>
           <div class="ta-switch-item">
-            <label for="ta-opt-auto-upload-photos">一键填充时自动上传（仅平台0张时）</label>
+            <label for="ta-opt-auto-upload-photos">一键填充时自动上传（默认关，仅0张时）</label>
             <label class="ta-toggle"><input type="checkbox" id="ta-opt-auto-upload-photos"><span class="ta-slider"></span></label>
           </div>
           <div class="ta-btn-grid">
-            <button type="button" class="ta-btn ta-btn-primary" id="ta-btn-upload-photos">单独上传照片</button>
+            <button type="button" class="ta-btn ta-btn-primary" id="ta-btn-upload-photos">上传已勾选照片</button>
             <button type="button" class="ta-btn" id="ta-btn-dl-photos">下载照片到本地</button>
           </div>
         </div>
@@ -1267,7 +1291,11 @@
         <div class="ta-card">
           <div class="ta-card-title">
             <span>附表自动生成（mm，1位小数）</span>
-            <button type="button" class="ta-btn ta-btn-sm ta-btn-primary" id="ta-btn-fill-appendix">仅填附表</button>
+            <button type="button" class="ta-btn ta-btn-sm ta-btn-primary" id="ta-btn-fill-appendix">生成并上传附表</button>
+          </div>
+          <div class="ta-switch-item" style="margin-bottom:4px;">
+            <label for="ta-opt-auto-upload-appendix">一键填充时自动上传附表到服务器</label>
+            <label class="ta-toggle"><input type="checkbox" id="ta-opt-auto-upload-appendix"><span class="ta-slider"></span></label>
           </div>
           <div class="ta-row">
             <span style="font-size:11px;color:#475569;">总层数：</span>
@@ -1461,7 +1489,7 @@
     }
     sel.innerHTML = html;
 
-    if (state.matchInfo && state.matchedIndex >= 0) {
+    if (state.matchInfo && state.matchInfo.status === 'matched' && state.matchedIndex >= 0) {
       const mType = state.matchInfo.matchType;
       const isStrong = mType === 'task_id' || mType === 'accept_code' || mType === 'exact';
       badge.className = isStrong ? 'ta-badge ta-badge-green' : 'ta-badge ta-badge-blue';
@@ -1473,6 +1501,14 @@
         : '已模糊匹配';
       const rec = state.matchInfo.record;
       tip.textContent = `命中 [${state.matchInfo.matchedField}]：${state.matchInfo.matchedValue} → ${rec.declareSeCode || rec.unitLabel || rec.deviceId}`;
+    } else if (state.matchInfo && ['conflict', 'wrong_task', 'unchecked', 'ambiguous'].includes(state.matchInfo.status)) {
+      badge.className = 'ta-badge ta-badge-amber';
+      badge.textContent =
+        state.matchInfo.status === 'conflict' ? '编号冲突已拦阻'
+        : state.matchInfo.status === 'wrong_task' ? '缺少当前任务'
+        : state.matchInfo.status === 'unchecked' ? '待手机核对'
+        : '多候选待手选';
+      tip.textContent = state.matchInfo.message || '请核对下拉列表后手动选择。';
     } else if (state.matchedIndex >= 0) {
       const rec = state.importedRecords[state.matchedIndex];
       badge.className = 'ta-badge ta-badge-blue';
@@ -1548,6 +1584,8 @@
     root.querySelector('#ta-opt-sync-dates').checked = state.defaults.syncAllDates !== false;
     root.querySelector('#ta-opt-dash-empty').checked = state.defaults.fillDashForEmpty !== false;
     root.querySelector('#ta-opt-force-remark').checked = Boolean(state.defaults.forceRemarkDash);
+    const autoAppCk = root.querySelector('#ta-opt-auto-upload-appendix');
+    if (autoAppCk) autoAppCk.checked = Boolean(state.defaults.autoUploadAppendix);
     updateNextDatePreview();
   }
 
@@ -1662,7 +1700,7 @@
       return;
     }
     const ctx = state.photos.parentTask;
-    const matched = Rules.matchRecord(state.importedRecords, {
+    const res = Rules.matchRecordDetailed(state.importedRecords, {
       declareSeListId: (ctx && ctx.declareSeListId) || '',
       declareSeCode: (ctx && ctx.declareSeCode) || '',
       flowNo: (ctx && ctx.flowNo) || '',
@@ -1672,12 +1710,16 @@
       productNo: state.pageInfo.productNo,
       unitNo: state.pageInfo.unitNo
     });
-    if (matched) {
-      state.matchedIndex = matched.index;
-      state.matchInfo = matched;
-      applyRecordToState(matched.record);
-      const label = matched.record.declareSeCode || matched.record.unitLabel || matched.record.deviceId;
-      showStatus(`已自动匹配：${label}（${matched.matchedField}）`, 'success');
+    if (res && res.status === 'matched') {
+      state.matchedIndex = res.index;
+      state.matchInfo = res;
+      applyRecordToState(res.record);
+      const label = res.record.declareSeCode || res.record.unitLabel || res.record.deviceId;
+      showStatus(`已自动匹配：${label}（${res.matchedField}）`, 'success');
+    } else if (res && ['conflict', 'wrong_task', 'unchecked', 'ambiguous'].includes(res.status)) {
+      state.matchedIndex = -1;
+      state.matchInfo = res;
+      showStatus(res.message, 'warn');
     } else {
       state.matchedIndex = -1;
       state.matchInfo = null;
@@ -1828,6 +1870,7 @@
       state.defaults.syncAllDates = root.querySelector('#ta-opt-sync-dates').checked;
       state.defaults.fillDashForEmpty = root.querySelector('#ta-opt-dash-empty').checked;
       state.defaults.forceRemarkDash = root.querySelector('#ta-opt-force-remark').checked;
+      state.defaults.autoUploadAppendix = root.querySelector('#ta-opt-auto-upload-appendix').checked;
       state.defaults.autoUploadPhotos = root.querySelector('#ta-opt-auto-upload-photos').checked;
       updateNextDatePreview();
       storageSet({ [STORAGE_KEYS.DEFAULTS]: state.defaults });
@@ -1836,11 +1879,8 @@
       root.querySelector(sel).addEventListener('input', saveDefaults);
       root.querySelector(sel).addEventListener('change', saveDefaults);
     });
-    ['#ta-opt-sync-dates', '#ta-opt-dash-empty', '#ta-opt-force-remark', '#ta-opt-auto-upload-photos'].forEach((sel) => {
-      root.querySelector(sel).addEventListener('change', () => {
-        state.defaults.autoUploadPhotos = root.querySelector('#ta-opt-auto-upload-photos').checked;
-        saveDefaults();
-      });
+    ['#ta-opt-sync-dates', '#ta-opt-dash-empty', '#ta-opt-force-remark', '#ta-opt-auto-upload-appendix', '#ta-opt-auto-upload-photos'].forEach((sel) => {
+      root.querySelector(sel).addEventListener('change', saveDefaults);
     });
 
     // 现场照片交互
@@ -1911,7 +1951,9 @@
       const btn = root.querySelector('#ta-btn-upload-photos');
       btn.disabled = true;
       try {
-        const res = await uploadPhotosToPlatform({ force: true });
+        const includeDevice = Boolean(root.querySelector('#ta-chk-photo-device').checked);
+        const includeInspector = Boolean(root.querySelector('#ta-chk-photo-inspector').checked);
+        const res = await uploadPhotosToPlatform({ force: true, includeDevice, includeInspector });
         showStatus(res.message, res.status === 'ok' ? 'success' : (res.status === 'error' ? 'error' : 'warn'));
       } finally {
         btn.disabled = false;
@@ -1994,7 +2036,7 @@
     bindRangeInput('#ta-lock-max', () => 'lockDepthMax');
 
     root.querySelector('#ta-btn-fill-appendix').addEventListener('click', async () => {
-      const res = await fillAppendixTables();
+      const res = await fillAppendixTables({ upload: true });
       if (res.sync1.ok && res.sync2.ok) {
         showStatus(`附表一(${res.rows1.length}行)、附表二(${res.rows2.length}行)已同步服务端并刷新`, 'success');
       } else if (res.sync1.reason === 'local_file') {
@@ -2052,10 +2094,12 @@
       state.expanded = stored[STORAGE_KEYS.PANEL_EXPANDED];
     }
     if (stored[STORAGE_KEYS.DEFAULTS]) {
-      state.defaults = Object.assign(state.defaults, stored[STORAGE_KEYS.DEFAULTS]);
-      if (!state.defaults.inspectionDate) {
-        state.defaults.inspectionDate = Rules.formatDateIso(new Date());
-      }
+      const savedDef = stored[STORAGE_KEYS.DEFAULTS];
+      state.defaults = Object.assign(state.defaults, savedDef);
+      // 每次打开新报告默认当天，避免跨天沿用昨日日期
+      state.defaults.inspectionDate = Rules.formatDateIso(new Date());
+      // 若旧配置未显式存过自动上传附表开关，保持默认关闭
+      if (savedDef.autoUploadAppendix === undefined) state.defaults.autoUploadAppendix = false;
     }
     if (stored[STORAGE_KEYS.APPENDIX_SETTINGS]) {
       state.appendix = Object.assign({}, Rules.DEFAULT_APPENDIX_SETTINGS, stored[STORAGE_KEYS.APPENDIX_SETTINGS]);
