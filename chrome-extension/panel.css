@@ -1,0 +1,513 @@
+#taian-autofill-root,
+#taian-autofill-root * {
+  box-sizing: border-box;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+#taian-autofill-root {
+  position: fixed;
+  top: 12px;
+  right: 0;
+  bottom: 12px;
+  z-index: 2147483000;
+  pointer-events: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  color: #1f2937;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+#taian-autofill-root .ta-toggle-btn {
+  pointer-events: auto;
+  margin-top: 84px;
+  width: 32px;
+  padding: 12px 6px;
+  border: 1px solid #1677ff;
+  border-right: none;
+  border-radius: 10px 0 0 10px;
+  background: linear-gradient(180deg, #1677ff 0%, #0958d9 100%);
+  color: #fff;
+  cursor: pointer;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  letter-spacing: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: -3px 4px 14px rgba(9, 88, 217, 0.28);
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+#taian-autofill-root .ta-toggle-btn:hover {
+  filter: brightness(1.06);
+}
+
+#taian-autofill-root.ta-expanded .ta-toggle-btn {
+  display: none;
+}
+
+#taian-autofill-root .ta-panel {
+  pointer-events: auto;
+  display: none;
+  width: 356px;
+  max-width: calc(100vw - 12px);
+  max-height: 100%;
+  margin-right: 8px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  box-shadow: 0 12px 36px rgba(15, 23, 42, 0.22);
+  overflow: hidden;
+  flex-direction: column;
+}
+
+#taian-autofill-root.ta-expanded .ta-panel {
+  display: flex;
+}
+
+#taian-autofill-root .ta-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  background: linear-gradient(135deg, #1677ff 0%, #0958d9 100%);
+  color: #fff;
+  flex-shrink: 0;
+}
+
+#taian-autofill-root .ta-title {
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#taian-autofill-root .ta-subtitle {
+  font-size: 11px;
+  opacity: 0.88;
+  font-weight: 400;
+}
+
+#taian-autofill-root .ta-icon-btn {
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+#taian-autofill-root .ta-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+#taian-autofill-root .ta-body {
+  padding: 10px;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+#taian-autofill-root .ta-card {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: 8px 10px;
+}
+
+#taian-autofill-root .ta-card-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+#taian-autofill-root .ta-meta-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 8px;
+  font-size: 11px;
+  color: #475569;
+}
+
+#taian-autofill-root .ta-meta-full {
+  grid-column: 1 / -1;
+}
+
+#taian-autofill-root .ta-meta-val {
+  color: #0f172a;
+  font-weight: 600;
+  word-break: break-all;
+}
+
+#taian-autofill-root .ta-badge {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+#taian-autofill-root .ta-badge-green {
+  background: #dcfce7;
+  color: #166534;
+}
+
+#taian-autofill-root .ta-badge-blue {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+#taian-autofill-root .ta-badge-amber {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+#taian-autofill-root .ta-badge-gray {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+#taian-autofill-root .ta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+#taian-autofill-root .ta-row:last-child {
+  margin-bottom: 0;
+}
+
+#taian-autofill-root .ta-btn {
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #1e293b;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+#taian-autofill-root .ta-btn:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+#taian-autofill-root .ta-btn-sm {
+  padding: 2px 7px;
+  font-size: 11px;
+}
+
+#taian-autofill-root .ta-btn-primary {
+  background: #1677ff;
+  border-color: #1677ff;
+  color: #fff;
+  font-weight: 600;
+}
+
+#taian-autofill-root .ta-btn-primary:hover {
+  background: #0958d9;
+  border-color: #0958d9;
+}
+
+#taian-autofill-root .ta-btn-danger {
+  color: #b91c1c;
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+#taian-autofill-root .ta-btn-danger:hover {
+  background: #fee2e2;
+}
+
+#taian-autofill-root .ta-input,
+#taian-autofill-root .ta-select,
+#taian-autofill-root .ta-textarea {
+  width: 100%;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 4px 7px;
+  font-size: 11px;
+  color: #0f172a;
+  background: #fff;
+  outline: none;
+}
+
+#taian-autofill-root .ta-input:focus,
+#taian-autofill-root .ta-select:focus,
+#taian-autofill-root .ta-textarea:focus {
+  border-color: #1677ff;
+  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.14);
+}
+
+#taian-autofill-root .ta-textarea {
+  resize: vertical;
+  min-height: 44px;
+}
+
+#taian-autofill-root .ta-field {
+  margin-bottom: 6px;
+}
+
+#taian-autofill-root .ta-field:last-child {
+  margin-bottom: 0;
+}
+
+#taian-autofill-root .ta-label {
+  display: block;
+  font-size: 11px;
+  color: #475569;
+  margin-bottom: 2px;
+  font-weight: 500;
+}
+
+#taian-autofill-root .ta-group-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+  margin: 6px 0 4px;
+  padding-top: 5px;
+  border-top: 1px dashed #e2e8f0;
+}
+
+#taian-autofill-root .ta-group-label:first-of-type {
+  margin-top: 2px;
+  padding-top: 0;
+  border-top: none;
+}
+
+#taian-autofill-root .ta-switch-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 11px;
+  color: #1e293b;
+}
+
+#taian-autofill-root .ta-switch-item label {
+  cursor: pointer;
+  flex: 1;
+  user-select: none;
+}
+
+#taian-autofill-root .ta-seg {
+  display: inline-flex;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+#taian-autofill-root .ta-seg button {
+  border: none;
+  background: #fff;
+  color: #475569;
+  padding: 2px 7px;
+  font-size: 11px;
+  cursor: pointer;
+  border-right: 1px solid #cbd5e1;
+}
+
+#taian-autofill-root .ta-seg button:last-child {
+  border-right: none;
+}
+
+#taian-autofill-root .ta-seg button.active {
+  background: #1677ff;
+  color: #fff;
+  font-weight: 600;
+}
+
+#taian-autofill-root .ta-toggle {
+  position: relative;
+  display: inline-block;
+  width: 34px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+#taian-autofill-root .ta-toggle input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+  position: absolute;
+}
+
+#taian-autofill-root .ta-slider {
+  position: absolute;
+  inset: 0;
+  background: #cbd5e1;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.16s ease;
+}
+
+#taian-autofill-root .ta-slider::before {
+  content: "";
+  position: absolute;
+  height: 14px;
+  width: 14px;
+  left: 2px;
+  top: 2px;
+  background: #fff;
+  border-radius: 50%;
+  transition: transform 0.16s ease;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+#taian-autofill-root .ta-toggle input:checked + .ta-slider {
+  background: #1677ff;
+}
+
+#taian-autofill-root .ta-toggle input:checked + .ta-slider::before {
+  transform: translateX(16px);
+}
+
+#taian-autofill-root .ta-range-grid {
+  display: grid;
+  grid-template-columns: auto 56px auto 56px;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #475569;
+  margin-bottom: 5px;
+}
+
+#taian-autofill-root .ta-btn-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+#taian-autofill-root .ta-stats {
+  font-size: 11px;
+  color: #334155;
+  background: #f1f5f9;
+  border-radius: 6px;
+  padding: 4px 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 6px;
+}
+
+#taian-autofill-root .ta-footer {
+  flex-shrink: 0;
+  padding: 9px 10px;
+  background: #fff;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#taian-autofill-root .ta-main-btn {
+  width: 100%;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #1677ff 0%, #0958d9 100%);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(22, 119, 255, 0.3);
+}
+
+#taian-autofill-root .ta-main-btn:hover {
+  filter: brightness(1.06);
+}
+
+#taian-autofill-root .ta-main-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+#taian-autofill-root .ta-status {
+  font-size: 11px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #334155;
+  display: none;
+  word-break: break-word;
+  white-space: pre-line;
+}
+
+#taian-autofill-root .ta-status.show {
+  display: block;
+}
+
+#taian-autofill-root .ta-status.success {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+
+#taian-autofill-root .ta-status.warn {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+}
+
+#taian-autofill-root .ta-status.error {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+}
+
+#taian-autofill-root .ta-company-box {
+  margin-top: 6px;
+  padding: 6px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  max-height: 140px;
+  overflow-y: auto;
+  display: none;
+}
+
+#taian-autofill-root .ta-company-box.show {
+  display: block;
+}
+
+#taian-autofill-root .ta-company-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 0;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 11px;
+}
+
+#taian-autofill-root .ta-company-item:last-child {
+  border-bottom: none;
+}
+
+#taian-autofill-root .ta-tip {
+  font-size: 10px;
+  color: #64748b;
+  line-height: 1.35;
+}
+
+#taian-autofill-root .ta-file-input {
+  display: none;
+}

@@ -1,0 +1,1539 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="定检清单" />
+  <meta name="theme-color" content="#0d9488" />
+  <title>电梯定检清单（自动填表）</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png" />
+  <style>
+    :root {
+      --bg: #f0f7f6;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #cbd5e1;
+      --primary: #0d9488;
+      --primary-dark: #0f766e;
+      --primary-soft: #ccfbf1;
+      --blue: #0369a1;
+      --blue-soft: #e0f2fe;
+      --warn: #c2410c;
+      --warn-soft: #ffedd5;
+      --danger: #dc2626;
+      --danger-soft: #fee2e2;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      font-size: 15px;
+      line-height: 1.4;
+    }
+
+    .app-shell {
+      max-width: 520px;
+      margin: 0 auto;
+      min-height: 100vh;
+      background: var(--bg);
+    }
+
+    .hidden { display: none !important; }
+
+    /* 顶部栏 */
+    .header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: linear-gradient(135deg, #14b8a6 0%, #0f766e 100%);
+      color: #fff;
+      padding: calc(var(--safe-top) + 12px) 16px 12px;
+      box-shadow: 0 2px 10px rgba(15, 118, 110, 0.24);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .header h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .header .sub {
+      font-size: 11px;
+      opacity: 0.92;
+      margin-top: 1px;
+    }
+
+    .hdr-pill {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.2);
+      color: #fff;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+
+    /* 主列表 */
+    .main-body {
+      padding: 12px 12px calc(92px + var(--safe-bottom));
+    }
+
+    .summary-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #fff;
+      border: 1px solid #d1e7e4;
+      border-radius: 12px;
+      padding: 10px 14px;
+      margin-bottom: 12px;
+      font-size: 13px;
+    }
+
+    .unit-card {
+      background: var(--card);
+      border-radius: 14px;
+      border: 1px solid #d7e5e3;
+      margin-bottom: 12px;
+      overflow: hidden;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+    }
+
+    .unit-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px;
+      background: #f0fdfa;
+      border-bottom: 1px solid #ccfbf1;
+    }
+
+    .unit-name {
+      font-size: 15px;
+      font-weight: 700;
+      color: #134e4a;
+    }
+
+    .unit-mgr {
+      font-size: 12px;
+      color: #0f766e;
+      margin-top: 2px;
+    }
+
+    .unit-meta-btn {
+      border: 1px solid #99f6e4;
+      background: #fff;
+      color: #0f766e;
+      border-radius: 8px;
+      padding: 5px 9px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .rec-item {
+      padding: 11px 12px;
+      border-bottom: 1px solid #eef2f6;
+    }
+
+    .rec-item:last-child {
+      border-bottom: none;
+    }
+
+    .rec-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .rec-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .rec-floor {
+      font-size: 12px;
+      color: var(--blue);
+      font-weight: 600;
+      margin-left: 6px;
+    }
+
+    .rec-desc {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .rec-actions {
+      display: flex;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .mini-btn {
+      height: 30px;
+      padding: 0 9px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .mini-btn.copy {
+      color: var(--primary-dark);
+      border-color: #99f6e4;
+      background: #f0fdfa;
+    }
+
+    .mini-btn.del {
+      color: var(--danger);
+      border-color: #fecaca;
+      background: #fef2f2;
+    }
+
+    .tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 7px;
+    }
+
+    .tag {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #f1f5f9;
+      color: #334155;
+      font-weight: 500;
+    }
+
+    .tag-teal { background: var(--primary-soft); color: #115e59; }
+    .tag-blue { background: var(--blue-soft); color: var(--blue); }
+    .tag-warn { background: var(--warn-soft); color: var(--warn); }
+
+    .empty-state {
+      text-align: center;
+      padding: 48px 20px;
+      color: var(--muted);
+      background: #fff;
+      border-radius: 14px;
+      border: 1px dashed #cbd5e1;
+      font-size: 14px;
+    }
+
+    /* 主底部栏 */
+    .bottom-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 30;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-top: 1px solid #cbd5e1;
+      padding: 10px 12px calc(10px + var(--safe-bottom));
+    }
+
+    .bottom-inner {
+      max-width: 520px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.25fr 1.3fr 0.72fr;
+      gap: 8px;
+    }
+
+    .btn {
+      height: 46px;
+      border: none;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-primary { background: var(--primary); color: #fff; box-shadow: 0 3px 10px rgba(13, 148, 136, 0.28); }
+    .btn-export { background: #0284c7; color: #fff; }
+    .btn-clear { background: var(--danger-soft); color: var(--danger); border: 1px solid #fecaca; }
+    .btn-outline { background: #fff; color: var(--text); border: 1.5px solid var(--border); }
+
+    /* 编辑全屏视图 */
+    .editor-view {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      max-width: 520px;
+      margin: 0 auto;
+    }
+
+    .editor-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: calc(var(--safe-top) + 10px) 14px 10px;
+      background: #fff;
+      border-bottom: 1px solid #e2e8f0;
+      flex-shrink: 0;
+    }
+
+    .editor-header h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .text-btn {
+      border: none;
+      background: none;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--muted);
+      padding: 6px 8px;
+      cursor: pointer;
+    }
+
+    .text-btn.primary { color: var(--primary); }
+
+    .editor-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 12px calc(116px + var(--safe-bottom));
+    }
+
+    .copy-banner {
+      background: #fffbeb;
+      border: 1px solid #fcd34d;
+      color: #92400e;
+      font-size: 12px;
+      border-radius: 10px;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+      font-weight: 500;
+    }
+
+    .card {
+      background: #fff;
+      border: 1px solid #d7e5e3;
+      border-radius: 14px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+
+    .card-title {
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .card-sub {
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 400;
+    }
+
+    .field { margin-bottom: 10px; }
+    .field:last-child { margin-bottom: 0; }
+    .field-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+
+    input[type="text"],
+    input[type="number"],
+    textarea {
+      width: 100%;
+      height: 44px;
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      padding: 0 11px;
+      font-size: 16px;
+      color: var(--text);
+      background: #fff;
+      outline: none;
+      appearance: none;
+    }
+
+    textarea {
+      height: auto;
+      padding: 9px 11px;
+      font-size: 15px;
+      resize: vertical;
+    }
+
+    input:focus, textarea:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.14);
+    }
+
+    .link-btn {
+      border: none;
+      background: none;
+      color: var(--primary);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .chip-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .chip {
+      min-height: 36px;
+      padding: 0 11px;
+      border-radius: 9px;
+      border: 1.5px solid #cbd5e1;
+      background: #f8fafc;
+      color: #334155;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .chip.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    .chip.warn.active {
+      background: #ea580c;
+      border-color: #ea580c;
+      color: #fff;
+    }
+
+    /* 楼层紧凑输入 */
+    .floor-quick {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .floor-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .neg-btn {
+      height: 44px;
+      min-width: 48px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: #f8fafc;
+      color: var(--text);
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .neg-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    .floor-badge {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--blue);
+      background: var(--blue-soft);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    /* 左项右点表格 */
+    .table-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 0;
+      border-bottom: 1px dashed #e2e8f0;
+    }
+
+    .table-row:last-child { border-bottom: none; }
+
+    .row-label {
+      width: 72px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #1e293b;
+      flex-shrink: 0;
+    }
+
+    .row-btns {
+      flex: 1;
+      display: grid;
+      gap: 6px;
+    }
+
+    .row-btns.cols-2 { grid-template-columns: repeat(2, 1fr); }
+    .row-btns.cols-3 { grid-template-columns: repeat(3, 1fr); }
+
+    .opt-btn {
+      min-height: 40px;
+      border-radius: 9px;
+      border: 1.5px solid #cbd5e1;
+      background: #f8fafc;
+      color: #475569;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 0 4px;
+    }
+
+    .opt-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    /* 底部编辑保存栏 */
+    .editor-footer {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      max-width: 520px;
+      margin: 0 auto;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-top: 1px solid #cbd5e1;
+      padding: 8px 12px calc(10px + var(--safe-bottom));
+    }
+
+    .preview-line {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 7px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .editor-btns {
+      display: grid;
+      grid-template-columns: 0.85fr 1fr 1.25fr;
+      gap: 7px;
+    }
+
+    .editor-btns .btn {
+      height: 44px;
+      font-size: 14px;
+    }
+
+    /* 弹窗 */
+    .modal-mask {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(15, 23, 42, 0.52);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 460px;
+      background: #fff;
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 82vh;
+    }
+
+    .modal h3 { margin: 0; font-size: 16px; }
+    .modal textarea {
+      height: 210px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      resize: none;
+    }
+
+    .modal-btns {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .toast {
+      position: fixed;
+      top: calc(var(--safe-top) + 66px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 80;
+      background: rgba(15, 23, 42, 0.9);
+      color: #fff;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      pointer-events: none;
+      max-width: 90vw;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ==================== 主视图 ==================== -->
+    <div id="mainView">
+      <header class="header">
+        <div>
+          <h1>电梯定检清单</h1>
+          <div class="sub">TSG T7001-2023 直梯定检 · 自动填表专用</div>
+        </div>
+        <span class="hdr-pill">离线可用</span>
+      </header>
+
+      <main class="main-body">
+        <div class="summary-bar">
+          <span id="summaryDate" style="font-weight:700;color:#0f766e;">今日清单</span>
+          <span id="summaryCount" style="color:#475569;font-weight:600;">共 0 台</span>
+        </div>
+        <div id="recordGroups"></div>
+      </main>
+
+      <div class="bottom-bar">
+        <div class="bottom-inner">
+          <button type="button" class="btn btn-primary" id="btnAddNew">+ 新增电梯</button>
+          <button type="button" class="btn btn-export" id="btnExportJson">导出填表 JSON</button>
+          <button type="button" class="btn btn-clear" id="btnClearAll">清空</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 录入/编辑视图 ==================== -->
+    <div id="editorView" class="editor-view hidden">
+      <header class="editor-header">
+        <button type="button" class="text-btn" id="btnCancelEdit">取消</button>
+        <h2 id="editorTitle">新增直梯</h2>
+        <button type="button" class="text-btn primary" id="btnSaveTop">保存</button>
+      </header>
+
+      <div class="editor-body">
+        <div id="copyBanner" class="copy-banner hidden">
+          已复制上一台配置（已清空梯号/备注/例外项），改一下梯号即可保存
+        </div>
+
+        <!-- 1. 单位与定位 -->
+        <section class="card">
+          <div class="field">
+            <div class="field-label">
+              <span>使用单位名称</span>
+              <button type="button" class="link-btn" id="btnClearUnit">换单位</button>
+            </div>
+            <input type="text" id="inpCompany" placeholder="如：财源居、万厦居业" autocomplete="off" />
+            <div id="recentCompanyChips" class="chip-wrap"></div>
+          </div>
+          <div class="field">
+            <div class="field-label"><span>梯号 / 尾号（用于电脑自动匹配）</span></div>
+            <input type="text" id="inpUnitLabel" placeholder="如：6#2单元L8 或 登记证/出厂号后4位" autocomplete="off" />
+            <div class="chip-wrap">
+              <button type="button" class="chip" data-quick-label="1号梯">1号梯</button>
+              <button type="button" class="chip" data-quick-label="2号梯">2号梯</button>
+              <button type="button" class="chip" data-quick-label="东梯">东梯</button>
+              <button type="button" class="chip" data-quick-label="西梯">西梯</button>
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-label"><span>安全管理人员（选填，同单位自动共用）</span></div>
+            <input type="text" id="inpSafetyMgr" placeholder="填入后电脑插件会自动填进红框" autocomplete="off" />
+          </div>
+        </section>
+
+        <!-- 2. 真实楼层站 -->
+        <section class="card">
+          <div class="card-title">
+            <span>楼层站（附表一/二真实层号）</span>
+            <span class="floor-badge" id="floorBadge">未填</span>
+          </div>
+          <div class="floor-quick">
+            <button type="button" class="chip" data-qstart="-3">-3</button>
+            <button type="button" class="chip" data-qstart="-2">-2</button>
+            <button type="button" class="chip" data-qstart="-1">-1</button>
+            <button type="button" class="chip" data-qstart="1">1</button>
+            <button type="button" class="chip" data-qstart="2">2</button>
+          </div>
+          <div class="floor-row">
+            <button type="button" class="neg-btn" id="btnFloorNeg">负</button>
+            <input type="number" id="inpFloorStart" inputmode="numeric" placeholder="起始层" />
+            <span style="color:#64748b;font-weight:700;">到</span>
+            <input type="number" id="inpFloorEnd" inputmode="numeric" placeholder="最高层" />
+          </div>
+          <div class="field" style="margin-top:8px;">
+            <div class="field-label"><span>缺层（选填，多选或手填）</span></div>
+            <div class="chip-wrap" style="margin-top:0;margin-bottom:6px;">
+              <button type="button" class="chip" data-miss="2">无2</button>
+              <button type="button" class="chip" data-miss="4">无4</button>
+              <button type="button" class="chip" data-miss="13">无13</button>
+              <button type="button" class="chip" data-miss="14">无14</button>
+              <button type="button" class="chip" data-miss="18">无18</button>
+            </div>
+            <input type="text" id="inpMissingFloors" placeholder="其他缺层，如 3,4 或 2 3 4" autocomplete="off" />
+          </div>
+        </section>
+
+        <!-- 3. 核心必看配置（动态联动） -->
+        <section class="card">
+          <div class="card-title">
+            <span>核心配置</span>
+            <span class="card-sub">左项右点 · 自动联动隐藏</span>
+          </div>
+          <div id="coreTable"></div>
+        </section>
+
+        <!-- 4. 特殊项（默认均无，遇到才点） -->
+        <section class="card">
+          <div class="card-title">
+            <span>特殊项（默认均无，有才点）</span>
+          </div>
+          <div class="chip-wrap" id="specialChips" style="margin-top:0;"></div>
+        </section>
+
+        <!-- 5. 时间/规范例外覆盖（默认不选） -->
+        <section class="card">
+          <div class="card-title">
+            <span>例外覆盖（默认由电脑读制造日期自动算）</span>
+          </div>
+          <div class="chip-wrap" id="overrideChips" style="margin-top:0;"></div>
+        </section>
+
+        <!-- 6. 备注 -->
+        <section class="card">
+          <div class="field">
+            <div class="field-label"><span>备注 / 隐患（选填）</span></div>
+            <textarea id="inpNote" rows="2" placeholder="如：未贴使用标志、检验顺序等"></textarea>
+          </div>
+        </section>
+      </div>
+
+      <div class="editor-footer">
+        <div class="preview-line" id="previewLine">等待录入...</div>
+        <div class="editor-btns">
+          <button type="button" class="btn btn-outline" id="btnSaveClose">保存</button>
+          <button type="button" class="btn btn-outline" id="btnSaveSameUnit">同单位新增</button>
+          <button type="button" class="btn btn-primary" id="btnSaveCopy">复制配置新增</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 弹窗：安全管理员 ==================== -->
+    <div id="mgrModal" class="modal-mask hidden">
+      <div class="modal">
+        <h3 id="mgrModalTitle">编辑安全管理人员</h3>
+        <input type="text" id="inpMgrModal" placeholder="输入安全管理人员姓名" />
+        <div class="modal-btns">
+          <button type="button" class="btn btn-outline" id="btnCancelMgr" style="height:42px;">取消</button>
+          <button type="button" class="btn btn-primary" id="btnSaveMgr" style="height:42px;">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 弹窗：导出 JSON ==================== -->
+    <div id="exportModal" class="modal-mask hidden">
+      <div class="modal">
+        <h3>已生成填表 JSON（v2）</h3>
+        <textarea id="exportTextarea" readonly></textarea>
+        <div class="modal-btns">
+          <button type="button" class="btn btn-primary" id="btnCopyExport" style="height:42px;">复制 JSON 文本</button>
+          <button type="button" class="btn btn-outline" id="btnCloseExport" style="height:42px;">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // 仅在 HTTP/HTTPS 下注册 Service Worker（兼容 file:// 直接打开）
+      if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.protocol === 'http:')) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js').catch(() => {});
+        });
+      }
+
+      const STORAGE_KEY = 'taian_autofill_mobile_v2';
+      const DRAFT_KEY = 'taian_autofill_mobile_draft_v2';
+
+      const DEFAULT_SWITCHES = {
+        machineRoom: 'with_room',   // 'with_room' | 'mrl'
+        suspensionType: 'wire_rope', // 'wire_rope' | 'belt'
+        drumBrake: false,           // false=非鼓式 | true=鼓式
+        emergencyOps: 'yes',        // 'yes' | 'no' (仅有机房)
+        handwheel: 'with_wheel',    // 'with_wheel' | 'no_wheel' | 'no_electric' (仅有机房)
+        sheaveType: 'metal',        // 'metal' | 'non_metal' | 'direct' (仅钢丝绳)
+        nonMetalCounterweight: false, // false=金属 | true=非金属
+        bufferType: 'hydraulic',    // 'hydraulic' | 'polyurethane' | 'spring'
+        doorType: 'center',         // 'center' | 'side'
+        twoRopes: false,
+        safetyWindow: false,
+        safetyDoor: false,
+        pitAccessible: false,
+        hasBypassOverride: false
+      };
+
+      const CORE_ROWS = [
+        {
+          label: '机房',
+          key: 'machineRoom',
+          cols: 2,
+          options: [
+            { value: 'with_room', label: '有机房' },
+            { value: 'mrl', label: '无机房' }
+          ]
+        },
+        {
+          label: '曳引悬挂',
+          key: 'suspensionType',
+          cols: 2,
+          options: [
+            { value: 'wire_rope', label: '钢丝绳' },
+            { value: 'belt', label: '包覆带' }
+          ]
+        },
+        {
+          label: '制动器',
+          key: 'drumBrake',
+          cols: 2,
+          options: [
+            { value: false, label: '非鼓式' },
+            { value: true, label: '鼓式' }
+          ]
+        },
+        {
+          label: '紧急电动',
+          key: 'emergencyOps',
+          cols: 2,
+          showIf: (sw) => sw.machineRoom === 'with_room',
+          options: [
+            { value: 'yes', label: '有' },
+            { value: 'no', label: '无' }
+          ]
+        },
+        {
+          label: '盘车装置',
+          key: 'handwheel',
+          cols: 3,
+          showIf: (sw) => sw.machineRoom === 'with_room',
+          options: [
+            { value: 'with_wheel', label: '有盘车' },
+            { value: 'no_wheel', label: '无盘车' },
+            { value: 'no_electric', label: '无电气' }
+          ]
+        },
+        {
+          label: '反绳轮',
+          key: 'sheaveType',
+          cols: 3,
+          showIf: (sw) => sw.suspensionType === 'wire_rope',
+          options: [
+            { value: 'metal', label: '金属' },
+            { value: 'non_metal', label: '非金属' },
+            { value: 'direct', label: '直吊' }
+          ]
+        },
+        {
+          label: '对重块',
+          key: 'nonMetalCounterweight',
+          cols: 2,
+          options: [
+            { value: false, label: '金属' },
+            { value: true, label: '非金属' }
+          ]
+        },
+        {
+          label: '缓冲器',
+          key: 'bufferType',
+          cols: 3,
+          options: [
+            { value: 'hydraulic', label: '液压' },
+            { value: 'polyurethane', label: '聚脂' },
+            { value: 'spring', label: '弹簧' }
+          ]
+        }
+      ];
+
+      const SPECIAL_ITEMS = [
+        { key: 'doorType', type: 'door', label: '旁开门' },
+        { key: 'safetyWindow', label: '有安全窗' },
+        { key: 'safetyDoor', label: '有安全门' },
+        { key: 'twoRopes', label: '2根绳/带' },
+        { key: 'pitAccessible', label: '底坑有空间(对重钳)' },
+        { key: 'hasBypassOverride', label: '老梯有旁路' }
+      ];
+
+      const OVERRIDE_ITEMS = [
+        { key: 'forceOver15', label: '强制超15年' },
+        { key: 'forceBrake125', label: '需做125%制动' },
+        { key: 'forceNode1', label: '95前老旧梯(节点1)' },
+        { key: 'isNew2023', label: '焕新/23新规梯' }
+      ];
+
+      let store = { records: [], unitMeta: {} };
+      let draft = null;
+      let editMode = 'new'; // 'new' | 'edit' | 'copy'
+      let editingId = null;
+      let floorStartNeg = false;
+      let mgrTargetUnit = '';
+      let toastTimer = null;
+
+      const $ = (sel) => document.querySelector(sel);
+
+      function uid() {
+        return `e_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      }
+
+      function esc(s) {
+        return String(s ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function toast(msg) {
+        const el = $('#toast');
+        el.textContent = msg;
+        el.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.add('hidden'), 2000);
+      }
+
+      function loadStore() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const p = JSON.parse(raw);
+            if (p && Array.isArray(p.records)) {
+              store = {
+                records: p.records,
+                unitMeta: p.unitMeta && typeof p.unitMeta === 'object' ? p.unitMeta : {}
+              };
+            }
+          }
+        } catch (e) {}
+      }
+
+      function saveStore() {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+      }
+
+      function parseMissing(input) {
+        const set = new Set();
+        String(input || '')
+          .split(/[\s,，、;/]+/)
+          .forEach((tok) => {
+            const n = parseInt(tok.replace(/^无|层$/g, ''), 10);
+            if (Number.isFinite(n) && n !== 0) set.add(n);
+          });
+        return set;
+      }
+
+      function formatMissing(set) {
+        return Array.from(set).sort((a, b) => a - b).join(',');
+      }
+
+      function buildFloorList(rec) {
+        const s = parseInt(rec.floorStart, 10);
+        const e = parseInt(rec.floorEnd, 10);
+        if (!Number.isFinite(s) || !Number.isFinite(e) || s === 0 || e === 0 || s > e) return [];
+        const miss = parseMissing(rec.missingFloors);
+        const out = [];
+        for (let f = s; f <= e; f++) {
+          if (f === 0 || miss.has(f)) continue;
+          out.push(f);
+          if (out.length >= 200) break;
+        }
+        return out;
+      }
+
+      function floorText(rec) {
+        const list = buildFloorList(rec);
+        if (!list.length) return '';
+        const miss = rec.missingFloors ? ` 无${rec.missingFloors}` : '';
+        return `${rec.floorStart}~${rec.floorEnd}${miss} · ${list.length}层`;
+      }
+
+      function makeTags(rec) {
+        const sw = rec.switches || {};
+        const ov = rec.overrides || {};
+        const tags = [];
+        tags.push({ t: sw.machineRoom === 'mrl' ? '无机房' : '有机房', c: 'tag-teal' });
+        tags.push({ t: sw.suspensionType === 'belt' ? '包覆带' : '钢丝绳', c: 'tag-blue' });
+        if (sw.drumBrake) tags.push({ t: '鼓式', c: 'tag-warn' });
+        if (sw.machineRoom === 'with_room') {
+          if (sw.emergencyOps === 'no') tags.push({ t: '无紧急电动', c: '' });
+          if (sw.handwheel === 'no_wheel') tags.push({ t: '无盘车轮', c: '' });
+          else if (sw.handwheel === 'no_electric') tags.push({ t: '盘车无电气', c: '' });
+        }
+        if (sw.suspensionType === 'wire_rope') {
+          if (sw.sheaveType === 'non_metal') tags.push({ t: '非金属反绳轮', c: 'tag-warn' });
+          else if (sw.sheaveType === 'direct') tags.push({ t: '直吊', c: '' });
+        }
+        tags.push({ t: sw.nonMetalCounterweight ? '非金属对重' : '金属对重', c: '' });
+        const bufMap = { hydraulic: '液压', polyurethane: '聚脂', spring: '弹簧' };
+        tags.push({ t: bufMap[sw.bufferType] || '液压', c: '' });
+
+        if (sw.doorType === 'side') tags.push({ t: '旁开门', c: 'tag-blue' });
+        if (sw.safetyWindow) tags.push({ t: '有安全窗', c: '' });
+        if (sw.safetyDoor) tags.push({ t: '有安全门', c: '' });
+        if (sw.twoRopes) tags.push({ t: '2根绳/带', c: '' });
+        if (sw.pitAccessible) tags.push({ t: '底坑有空间', c: '' });
+        if (sw.hasBypassOverride) tags.push({ t: '老梯有旁路', c: '' });
+
+        if (ov.forceOver15) tags.push({ t: '强制超15年', c: 'tag-warn' });
+        if (ov.forceBrake125) tags.push({ t: '需做125%', c: 'tag-warn' });
+        if (ov.forceNode1) tags.push({ t: '95前老旧梯', c: 'tag-warn' });
+        if (ov.isNew2023) tags.push({ t: '23新规梯', c: 'tag-teal' });
+        return tags;
+      }
+
+      // ---------------- 主列表渲染 ----------------
+      function renderMain() {
+        const d = new Date();
+        $('#summaryDate').textContent = `${d.getMonth() + 1}月${d.getDate()}日 清单`;
+        $('#summaryCount').textContent = `共 ${store.records.length} 台`;
+
+        const box = $('#recordGroups');
+        if (!store.records.length) {
+          box.innerHTML = '<div class="empty-state">还没有记录<br/>点击下方 <b>+ 新增电梯</b> 开始现场勾选</div>';
+          return;
+        }
+
+        const groups = new Map();
+        store.records.forEach((rec) => {
+          const key = rec.projectName || '未填使用单位';
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(rec);
+        });
+
+        let html = '';
+        groups.forEach((items, unitName) => {
+          const meta = store.unitMeta[unitName] || {};
+          const mgrText = meta.safetyManager ? `安全员：${esc(meta.safetyManager)}` : '未填安全员';
+          html += `
+            <div class="unit-card">
+              <div class="unit-head">
+                <div style="min-width:0;flex:1;">
+                  <div class="unit-name">${esc(unitName)}（${items.length} 台）</div>
+                  <div class="unit-mgr">${mgrText}</div>
+                </div>
+                <button type="button" class="unit-meta-btn" data-edit-mgr="${esc(unitName)}">改安全员</button>
+              </div>
+              ${items.map((rec) => {
+                const ft = floorText(rec);
+                const tags = makeTags(rec).map((x) => `<span class="tag ${x.c}">${esc(x.t)}</span>`).join('');
+                return `
+                  <div class="rec-item">
+                    <div class="rec-top">
+                      <div style="min-width:0;flex:1;">
+                        <div class="rec-title">${esc(rec.unitLabel || rec.deviceId || '未命名')}${ft ? `<span class="rec-floor">${esc(ft)}</span>` : ''}</div>
+                        ${rec.note ? `<div class="rec-desc">${esc(rec.note)}</div>` : ''}
+                      </div>
+                      <div class="rec-actions">
+                        <button type="button" class="mini-btn copy" data-copy-id="${esc(rec.id)}">复制</button>
+                        <button type="button" class="mini-btn" data-edit-id="${esc(rec.id)}">编辑</button>
+                        <button type="button" class="mini-btn del" data-del-id="${esc(rec.id)}">删</button>
+                      </div>
+                    </div>
+                    <div class="tags">${tags}</div>
+                  </div>`;
+              }).join('')}
+            </div>`;
+        });
+        box.innerHTML = html;
+
+        box.querySelectorAll('[data-edit-mgr]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            mgrTargetUnit = btn.getAttribute('data-edit-mgr');
+            $('#mgrModalTitle').textContent = `${mgrTargetUnit} · 安全管理人员`;
+            $('#inpMgrModal').value = (store.unitMeta[mgrTargetUnit] && store.unitMeta[mgrTargetUnit].safetyManager) || '';
+            $('#mgrModal').classList.remove('hidden');
+            $('#inpMgrModal').focus();
+          });
+        });
+
+        box.querySelectorAll('[data-edit-id]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const rec = store.records.find((r) => r.id === btn.getAttribute('data-edit-id'));
+            if (rec) openEditor('edit', rec);
+          });
+        });
+
+        box.querySelectorAll('[data-copy-id]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const rec = store.records.find((r) => r.id === btn.getAttribute('data-copy-id'));
+            if (rec) openEditor('copy', rec);
+          });
+        });
+
+        box.querySelectorAll('[data-del-id]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const id = btn.getAttribute('data-del-id');
+            const idx = store.records.findIndex((r) => r.id === id);
+            if (idx < 0) return;
+            const name = store.records[idx].unitLabel || '该台电梯';
+            if (!confirm(`确定删除“${name}”？`)) return;
+            store.records.splice(idx, 1);
+            saveStore();
+            renderMain();
+            toast('已删除');
+          });
+        });
+      }
+
+      // ---------------- 编辑器渲染与逻辑 ----------------
+      function createBlankDraft(projectName = '') {
+        return {
+          id: uid(),
+          projectName,
+          unitLabel: '',
+          floorStart: '',
+          floorEnd: '',
+          missingFloors: '',
+          switches: Object.assign({}, DEFAULT_SWITCHES),
+          overrides: {},
+          note: '',
+          savedAt: ''
+        };
+      }
+
+      function openEditor(mode, source) {
+        editMode = mode;
+        editingId = null;
+        $('#copyBanner').classList.add('hidden');
+
+        if (mode === 'edit' && source) {
+          editingId = source.id;
+          draft = JSON.parse(JSON.stringify(source));
+          draft.switches = Object.assign({}, DEFAULT_SWITCHES, draft.switches || {});
+          draft.overrides = Object.assign({}, draft.overrides || {});
+          $('#editorTitle').textContent = '编辑直梯';
+        } else if (mode === 'copy' && source) {
+          draft = JSON.parse(JSON.stringify(source));
+          draft.id = uid();
+          draft.unitLabel = '';
+          draft.note = '';
+          draft.overrides = {};
+          draft.switches = Object.assign({}, DEFAULT_SWITCHES, draft.switches || {});
+          $('#editorTitle').textContent = '复制配置新增';
+          $('#copyBanner').classList.remove('hidden');
+        } else if (mode === 'same-unit' && source) {
+          draft = createBlankDraft(source.projectName || '');
+          $('#editorTitle').textContent = '同单位新增';
+        } else {
+          draft = createBlankDraft('');
+          $('#editorTitle').textContent = '新增直梯';
+        }
+
+        const fs = String(draft.floorStart || '');
+        if (fs.startsWith('-')) {
+          floorStartNeg = true;
+          $('#inpFloorStart').value = fs.slice(1);
+        } else {
+          floorStartNeg = false;
+          $('#inpFloorStart').value = fs;
+        }
+        $('#inpFloorEnd').value = draft.floorEnd || '';
+        $('#inpMissingFloors').value = draft.missingFloors || '';
+        $('#inpCompany').value = draft.projectName || '';
+        $('#inpUnitLabel').value = draft.unitLabel || '';
+        $('#inpNote').value = draft.note || '';
+        const meta = store.unitMeta[draft.projectName] || {};
+        $('#inpSafetyMgr').value = meta.safetyManager || '';
+
+        renderEditor();
+        $('#editorView').classList.remove('hidden');
+        if (mode === 'copy') $('#inpUnitLabel').focus();
+      }
+
+      function closeEditor() {
+        $('#editorView').classList.add('hidden');
+        draft = null;
+      }
+
+      function getCurrentFloorStart() {
+        const raw = $('#inpFloorStart').value.trim();
+        if (!raw) return '';
+        const n = Math.abs(parseInt(raw, 10));
+        if (!Number.isFinite(n) || n === 0) return '';
+        return floorStartNeg ? String(-n) : String(n);
+      }
+
+      function syncDraftInputs() {
+        if (!draft) return;
+        draft.projectName = $('#inpCompany').value.trim();
+        draft.unitLabel = $('#inpUnitLabel').value.trim();
+        draft.floorStart = getCurrentFloorStart();
+        draft.floorEnd = $('#inpFloorEnd').value.trim();
+        draft.missingFloors = formatMissing(parseMissing($('#inpMissingFloors').value));
+        draft.note = $('#inpNote').value.trim();
+      }
+
+      function renderRecentCompanies() {
+        const names = Array.from(new Set(store.records.map((r) => r.projectName).filter(Boolean))).slice(-6).reverse();
+        const wrap = $('#recentCompanyChips');
+        wrap.innerHTML = names.map((n) => `<button type="button" class="chip ${draft.projectName === n ? 'active' : ''}" data-company="${esc(n)}">${esc(n)}</button>`).join('');
+        wrap.querySelectorAll('[data-company]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const name = btn.getAttribute('data-company');
+            draft.projectName = name;
+            $('#inpCompany').value = name;
+            $('#inpSafetyMgr').value = (store.unitMeta[name] && store.unitMeta[name].safetyManager) || '';
+            renderRecentCompanies();
+          });
+        });
+      }
+
+      function renderFloorSection() {
+        $('#btnFloorNeg').classList.toggle('active', floorStartNeg);
+        const curStart = getCurrentFloorStart();
+        document.querySelectorAll('[data-qstart]').forEach((btn) => {
+          btn.classList.toggle('active', btn.getAttribute('data-qstart') === curStart);
+        });
+        const missSet = parseMissing($('#inpMissingFloors').value);
+        document.querySelectorAll('[data-miss]').forEach((btn) => {
+          btn.classList.toggle('active', missSet.has(parseInt(btn.getAttribute('data-miss'), 10)));
+        });
+        const ft = floorText({
+          floorStart: curStart,
+          floorEnd: $('#inpFloorEnd').value.trim(),
+          missingFloors: formatMissing(missSet)
+        });
+        $('#floorBadge').textContent = ft || '未填';
+      }
+
+      function renderCoreTable() {
+        const sw = draft.switches;
+        const box = $('#coreTable');
+        box.innerHTML = CORE_ROWS
+          .filter((row) => !row.showIf || row.showIf(sw))
+          .map((row) => `
+            <div class="table-row">
+              <div class="row-label">${esc(row.label)}</div>
+              <div class="row-btns cols-${row.cols}">
+                ${row.options.map((opt) => {
+                  const active = sw[row.key] === opt.value;
+                  return `<button type="button" class="opt-btn ${active ? 'active' : ''}" data-core="${row.key}" data-val="${esc(String(opt.value))}">${esc(opt.label)}</button>`;
+                }).join('')}
+              </div>
+            </div>`).join('');
+
+        box.querySelectorAll('[data-core]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const key = btn.getAttribute('data-core');
+            const raw = btn.getAttribute('data-val');
+            let val = raw;
+            if (raw === 'true') val = true;
+            else if (raw === 'false') val = false;
+            draft.switches[key] = val;
+            renderCoreTable();
+            renderPreview();
+          });
+        });
+      }
+
+      function renderSpecialAndOverrides() {
+        const sp = $('#specialChips');
+        sp.innerHTML = SPECIAL_ITEMS.map((item) => {
+          const active = item.type === 'door' ? draft.switches.doorType === 'side' : Boolean(draft.switches[item.key]);
+          return `<button type="button" class="chip ${active ? 'active' : ''}" data-sp="${item.key}">${esc(item.label)}</button>`;
+        }).join('');
+        sp.querySelectorAll('[data-sp]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const key = btn.getAttribute('data-sp');
+            if (key === 'doorType') {
+              draft.switches.doorType = draft.switches.doorType === 'side' ? 'center' : 'side';
+            } else {
+              draft.switches[key] = !draft.switches[key];
+            }
+            renderSpecialAndOverrides();
+            renderPreview();
+          });
+        });
+
+        const ov = $('#overrideChips');
+        ov.innerHTML = OVERRIDE_ITEMS.map((item) => {
+          const active = Boolean(draft.overrides[item.key]);
+          return `<button type="button" class="chip warn ${active ? 'active' : ''}" data-ov="${item.key}">${esc(item.label)}</button>`;
+        }).join('');
+        ov.querySelectorAll('[data-ov]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const key = btn.getAttribute('data-ov');
+            draft.overrides[key] = !draft.overrides[key];
+            renderSpecialAndOverrides();
+            renderPreview();
+          });
+        });
+      }
+
+      function renderPreview() {
+        syncDraftInputs();
+        const parts = [draft.projectName || '未填单位', draft.unitLabel || '未填梯号'];
+        const ft = floorText(draft);
+        if (ft) parts.push(ft);
+        makeTags(draft).forEach((x) => parts.push(x.t));
+        $('#previewLine').textContent = `预览：${parts.join(' · ')}`;
+      }
+
+      function renderEditor() {
+        renderRecentCompanies();
+        renderFloorSection();
+        renderCoreTable();
+        renderSpecialAndOverrides();
+        renderPreview();
+      }
+
+      function commitDraft(nextAction) {
+        syncDraftInputs();
+        if (!draft.projectName) {
+          toast('请先填写使用单位名称');
+          $('#inpCompany').focus();
+          return;
+        }
+        if (!draft.unitLabel) {
+          toast('请填写梯号或尾号（方便电脑匹配）');
+          $('#inpUnitLabel').focus();
+          return;
+        }
+
+        // 保存单位共用安全员
+        const mgr = $('#inpSafetyMgr').value.trim();
+        if (mgr) {
+          if (!store.unitMeta[draft.projectName]) store.unitMeta[draft.projectName] = {};
+          store.unitMeta[draft.projectName].safetyManager = mgr;
+        }
+
+        // 保存前清理隐藏联动字段，避免残留脏数据
+        const rec = JSON.parse(JSON.stringify(draft));
+        rec.deviceId = rec.unitLabel;
+        if (rec.switches.machineRoom === 'mrl') {
+          rec.switches.emergencyOps = 'yes';
+          rec.switches.handwheel = 'with_wheel';
+        }
+        if (rec.switches.suspensionType === 'belt') {
+          rec.switches.sheaveType = 'metal';
+        }
+        rec.savedAt = new Date().toISOString();
+
+        if (editMode === 'edit' && editingId) {
+          const idx = store.records.findIndex((r) => r.id === editingId);
+          if (idx >= 0) store.records[idx] = rec;
+        } else {
+          store.records.push(rec);
+        }
+
+        saveStore();
+        renderMain();
+
+        if (nextAction === 'same-unit') {
+          toast('已保存，同单位继续新增');
+          openEditor('same-unit', { projectName: rec.projectName });
+        } else if (nextAction === 'copy') {
+          toast('已保存，已复制配置');
+          openEditor('copy', rec);
+        } else {
+          toast('已保存');
+          closeEditor();
+        }
+      }
+
+      // ---------------- 事件绑定 ----------------
+      $('#btnAddNew').addEventListener('click', () => openEditor('new'));
+      $('#btnCancelEdit').addEventListener('click', closeEditor);
+      $('#btnSaveTop').addEventListener('click', () => commitDraft('close'));
+      $('#btnSaveClose').addEventListener('click', () => commitDraft('close'));
+      $('#btnSaveSameUnit').addEventListener('click', () => commitDraft('same-unit'));
+      $('#btnSaveCopy').addEventListener('click', () => commitDraft('copy'));
+
+      $('#btnClearUnit').addEventListener('click', () => {
+        $('#inpCompany').value = '';
+        $('#inpSafetyMgr').value = '';
+        draft.projectName = '';
+        renderRecentCompanies();
+        $('#inpCompany').focus();
+      });
+
+      $('#inpCompany').addEventListener('input', () => {
+        const name = $('#inpCompany').value.trim();
+        if (store.unitMeta[name] && store.unitMeta[name].safetyManager && !$('#inpSafetyMgr').value.trim()) {
+          $('#inpSafetyMgr').value = store.unitMeta[name].safetyManager;
+        }
+        renderPreview();
+      });
+
+      document.querySelectorAll('[data-quick-label]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          $('#inpUnitLabel').value = btn.getAttribute('data-quick-label');
+          renderPreview();
+        });
+      });
+
+      $('#btnFloorNeg').addEventListener('click', () => {
+        floorStartNeg = !floorStartNeg;
+        renderFloorSection();
+        renderPreview();
+      });
+
+      document.querySelectorAll('[data-qstart]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const val = parseInt(btn.getAttribute('data-qstart'), 10);
+          floorStartNeg = val < 0;
+          $('#inpFloorStart').value = String(Math.abs(val));
+          renderFloorSection();
+          renderPreview();
+          $('#inpFloorEnd').focus();
+        });
+      });
+
+      document.querySelectorAll('[data-miss]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const n = parseInt(btn.getAttribute('data-miss'), 10);
+          const set = parseMissing($('#inpMissingFloors').value);
+          if (set.has(n)) set.delete(n);
+          else set.add(n);
+          $('#inpMissingFloors').value = formatMissing(set);
+          renderFloorSection();
+          renderPreview();
+        });
+      });
+
+      ['#inpFloorStart', '#inpFloorEnd', '#inpMissingFloors', '#inpUnitLabel', '#inpNote'].forEach((sel) => {
+        $(sel).addEventListener('input', () => {
+          renderFloorSection();
+          renderPreview();
+        });
+      });
+
+      // 安全员弹窗
+      $('#btnCancelMgr').addEventListener('click', () => $('#mgrModal').classList.add('hidden'));
+      $('#btnSaveMgr').addEventListener('click', () => {
+        const val = $('#inpMgrModal').value.trim();
+        if (!store.unitMeta[mgrTargetUnit]) store.unitMeta[mgrTargetUnit] = {};
+        store.unitMeta[mgrTargetUnit].safetyManager = val;
+        saveStore();
+        renderMain();
+        $('#mgrModal').classList.add('hidden');
+        toast('已更新安全管理人员');
+      });
+
+      // 导出 v2 JSON
+      $('#btnExportJson').addEventListener('click', () => {
+        if (!store.records.length) {
+          toast('列表为空，请先新增电梯');
+          return;
+        }
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const filename = `电梯定检填表清单_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.json`;
+        const payload = JSON.stringify({
+          schemaVersion: 2,
+          standard: 'TSG T7001-2023',
+          exportedAt: now.toISOString(),
+          count: store.records.length,
+          unitMeta: store.unitMeta,
+          records: store.records
+        }, null, 2);
+
+        try {
+          const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+        } catch (e) {}
+
+        $('#exportTextarea').value = payload;
+        $('#exportModal').classList.remove('hidden');
+        toast(`已生成 ${store.records.length} 台记录 JSON`);
+      });
+
+      $('#btnCopyExport').addEventListener('click', async () => {
+        const text = $('#exportTextarea').value;
+        try {
+          await navigator.clipboard.writeText(text);
+          toast('已复制全部 JSON 文本');
+        } catch {
+          $('#exportTextarea').select();
+          document.execCommand('copy');
+          toast('已复制全部 JSON 文本');
+        }
+      });
+
+      $('#btnCloseExport').addEventListener('click', () => $('#exportModal').classList.add('hidden'));
+      $('#exportModal').addEventListener('click', (e) => {
+        if (e.target === $('#exportModal')) $('#exportModal').classList.add('hidden');
+      });
+
+      $('#btnClearAll').addEventListener('click', () => {
+        if (!store.records.length) return;
+        if (!confirm(`确定清空全部 ${store.records.length} 台记录吗？建议先导出 JSON！`)) return;
+        store = { records: [], unitMeta: {} };
+        saveStore();
+        renderMain();
+        toast('已清空');
+      });
+
+      loadStore();
+      renderMain();
+    })();
+  </script>
+</body>
+</html>

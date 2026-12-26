@@ -1,0 +1,58 @@
+{
+  "manifest_version": 3,
+  "name": "泰安特检-电梯定检原始记录自动填充",
+  "version": "2.0.0",
+  "description": "依据 TSG T7001-2023 用于泰安特检智慧云平台电梯定期检验原始记录 edit.html 的自动填表工具，支持手机端清单 JSON 导入、真实楼层站、使用单位自动记忆及附表自动生成同步。",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "http://222.174.5.98:54321/*"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://222.174.5.98:54321/x-report/edit*",
+        "file:///*edit.html*"
+      ],
+      "all_frames": true,
+      "run_at": "document_idle",
+      "css": ["panel.css"],
+      "js": [
+        "xls_builder.js",
+        "rules.js",
+        "content.js"
+      ]
+    },
+    {
+      "matches": [
+        "http://222.174.5.98:54321/x-report/edit*",
+        "file:///*edit.html*"
+      ],
+      "all_frames": true,
+      "run_at": "document_idle",
+      "world": "MAIN",
+      "js": ["page_bridge.js"]
+    },
+    {
+      "matches": [
+        "http://222.174.5.98:54321/x-report/spreadsheet/*"
+      ],
+      "all_frames": true,
+      "run_at": "document_idle",
+      "js": ["spreadsheet_helper.js"]
+    },
+    {
+      "matches": [
+        "http://222.174.5.98:54321/x-report/spreadsheet/*"
+      ],
+      "all_frames": true,
+      "run_at": "document_idle",
+      "world": "MAIN",
+      "js": ["spreadsheet_bridge.js"]
+    }
+  ]
+}

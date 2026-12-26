@@ -1,0 +1,6 @@
+# 严格排除泰安特检内网原始页面、静态资源及敏感凭证（JWT Token / 真实企业信息）
+泰安特检智慧云平台.html
+泰安特检智慧云平台_files/
+*.bak
+.DS_Store
+Thumbs.db
