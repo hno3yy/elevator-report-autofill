@@ -1023,7 +1023,7 @@
     <div class="ta-panel">
       <div class="ta-header">
         <div>
-          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.3</span></div>
+          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.3.1</span></div>
           <div class="ta-subtitle" id="ta-hdr-device">读取设备信息中...</div>
         </div>
         <button type="button" class="ta-icon-btn" id="ta-collapse-btn">收起</button>

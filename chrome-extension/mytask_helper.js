@@ -67,7 +67,11 @@
           flowNo,
           taskSeq,
           projectName: r.companyName || '',
-          unitLabel: taskSeq ? `#${taskSeq}` : (r.productNo || r.certNo || ''),
+          unitNo: r.unitNo || '',
+          installAddress: r.installAddress || '',
+          unitLabel: r.unitNo
+            ? (taskSeq ? `${r.unitNo} (#${taskSeq})` : r.unitNo)
+            : (taskSeq ? `#${taskSeq}` : (r.productNo || r.certNo || '')),
           deviceId: r.declareSeCode || r.certNo || r.productNo || '',
           regCode: r.regCode || '',
           certNo: r.certNo || '',
@@ -195,6 +199,16 @@
     el.querySelector('#ta-mt-count').textContent = `已勾选 ${res.selectedCount} 台 / 本页共 ${res.totalCount} 台${srcText}`;
   }
 
+  let refreshTimer = null;
+  function scheduleTick(event) {
+    if (!(location.hash || '').includes('/declare/myTask')) return;
+    if (barEl && event && event.target && barEl.contains(event.target)) return;
+    if (refreshTimer) clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(tick, 120);
+  }
+
+  document.addEventListener('click', scheduleTick, true);
+  document.addEventListener('change', scheduleTick, true);
   window.addEventListener('hashchange', () => setTimeout(tick, 400));
   setInterval(tick, 1800);
   setTimeout(tick, 800);
