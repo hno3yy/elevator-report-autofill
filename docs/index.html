@@ -792,20 +792,6 @@
             <input type="text" id="inpSafetyMgr" placeholder="填入后电脑插件会自动填进红框" autocomplete="off" />
           </div>
           <div class="field">
-            <div class="field-label"><span>统一社会信用代码（选填，同单位只填一次）</span></div>
-            <input type="text" id="inpCreditCode" placeholder="如 91370900XXXXXXXXXX（可留空回电脑填）" autocomplete="off" />
-          </div>
-          <div class="field" style="display:grid;grid-template-columns:1.2fr 1fr;gap:8px;">
-            <div>
-              <div class="field-label"><span>维保单位（选填）</span></div>
-              <input type="text" id="inpMaintUnit" placeholder="默认留空不覆盖" autocomplete="off" />
-            </div>
-            <div>
-              <div class="field-label"><span>维保电话（选填）</span></div>
-              <input type="tel" id="inpMaintPhone" placeholder="电话" autocomplete="off" />
-            </div>
-          </div>
-          <div class="field">
             <div class="field-label"><span>本单位检验人员合照（同单位共用 1 张）</span><span id="editorInsSize" style="font-weight:500;"></span></div>
             <div class="photo-row">
               <div class="photo-thumb" id="editorInsThumb">未拍照</div>
@@ -944,11 +930,6 @@
       <div class="modal">
         <h3 id="mgrModalTitle">编辑单位共用信息</h3>
         <input type="text" id="inpMgrModal" placeholder="输入安全管理人员姓名" />
-        <input type="text" id="inpCreditCodeModal" placeholder="统一社会信用代码（选填，同单位只填一次）" />
-        <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:8px;">
-          <input type="text" id="inpMaintUnitModal" placeholder="维保单位（选填）" />
-          <input type="tel" id="inpMaintPhoneModal" placeholder="维保电话（选填）" />
-        </div>
         <div class="photo-row">
           <div class="photo-thumb" id="modalInsThumb">未拍照</div>
           <div style="flex:1;min-width:0;">
@@ -1533,12 +1514,7 @@
           const { flowNo, unitName, items } = grp;
           items.sort((a, b) => String(a.taskSeq || 'zzz').localeCompare(String(b.taskSeq || 'zzz')));
           const meta = getSharedMeta(flowNo, unitName);
-          const mgrParts = [
-            meta.safetyManager ? `安全员:${esc(meta.safetyManager)}` : '未填安全员',
-            meta.creditCode ? '信用码✓' : '',
-            meta.maintUnit ? `维保:${esc(meta.maintUnit)}` : ''
-          ].filter(Boolean);
-          const mgrText = mgrParts.join(' · ');
+          const mgrText = meta.safetyManager ? `安全员：${esc(meta.safetyManager)}` : '未填安全员';
           const photoKey = getSharedPhotoKey(flowNo, unitName);
           const insEntry = photoCache[photoKey];
           const insThumbHtml = insEntry && insEntry.dataUrl
@@ -1609,9 +1585,6 @@
             $('#mgrModalTitle').textContent = `${label} · 安全员与合照`;
             const meta = getSharedMeta(mgrTargetFlowNo, mgrTargetUnit);
             $('#inpMgrModal').value = meta.safetyManager || '';
-            $('#inpCreditCodeModal').value = meta.creditCode || '';
-            $('#inpMaintUnitModal').value = meta.maintUnit || '';
-            $('#inpMaintPhoneModal').value = meta.maintPhone || '';
             const pKey = getSharedPhotoKey(mgrTargetFlowNo, mgrTargetUnit);
             const ins = photoCache[pKey];
             modalInsPhoto = ins ? ins.dataUrl : '';
@@ -1728,9 +1701,6 @@
         const meta = getSharedMeta(draft.flowNo || '', draft.projectName);
         const unitM = (draft.projectName && store.unitMeta && store.unitMeta[draft.projectName]) || {};
         $('#inpSafetyMgr').value = meta.safetyManager || unitM.safetyManager || '';
-        $('#inpCreditCode').value = meta.creditCode || unitM.creditCode || '';
-        $('#inpMaintUnit').value = meta.maintUnit || unitM.maintUnit || '';
-        $('#inpMaintPhone').value = meta.maintPhone || unitM.maintPhone || '';
         $('#inpAgeYears').value = draft.elevatorAgeYears !== undefined ? String(draft.elevatorAgeYears) : '';
 
         const infoCard = $('#presyncInfoCard');
@@ -1974,23 +1944,14 @@
         }
 
         const mgr = $('#inpSafetyMgr').value.trim();
-        const credit = $('#inpCreditCode').value.trim();
-        const maintUnit = $('#inpMaintUnit').value.trim();
-        const maintPhone = $('#inpMaintPhone').value.trim();
-        if (mgr || credit || maintUnit || maintPhone) {
+        if (mgr) {
           if (draft.flowNo) {
             if (!store.flowMeta) store.flowMeta = {};
             if (!store.flowMeta[draft.flowNo]) store.flowMeta[draft.flowNo] = { flowNo: draft.flowNo, companyName: draft.projectName };
-            if (mgr) store.flowMeta[draft.flowNo].safetyManager = mgr;
-            if (credit) store.flowMeta[draft.flowNo].creditCode = credit;
-            if (maintUnit) store.flowMeta[draft.flowNo].maintUnit = maintUnit;
-            if (maintPhone) store.flowMeta[draft.flowNo].maintPhone = maintPhone;
+            store.flowMeta[draft.flowNo].safetyManager = mgr;
           }
           if (!store.unitMeta[draft.projectName]) store.unitMeta[draft.projectName] = {};
-          if (mgr) store.unitMeta[draft.projectName].safetyManager = mgr;
-          if (credit) store.unitMeta[draft.projectName].creditCode = credit;
-          if (maintUnit) store.unitMeta[draft.projectName].maintUnit = maintUnit;
-          if (maintPhone) store.unitMeta[draft.projectName].maintPhone = maintPhone;
+          store.unitMeta[draft.projectName].safetyManager = mgr;
         }
 
         const rec = JSON.parse(JSON.stringify(draft));
@@ -2195,23 +2156,14 @@
       $('#btnCancelMgr').addEventListener('click', () => $('#mgrModal').classList.add('hidden'));
       $('#btnSaveMgr').addEventListener('click', async () => {
         const val = $('#inpMgrModal').value.trim();
-        const credit = $('#inpCreditCodeModal').value.trim();
-        const maintUnit = $('#inpMaintUnitModal').value.trim();
-        const maintPhone = $('#inpMaintPhoneModal').value.trim();
         if (mgrTargetFlowNo) {
           if (!store.flowMeta) store.flowMeta = {};
           if (!store.flowMeta[mgrTargetFlowNo]) store.flowMeta[mgrTargetFlowNo] = { flowNo: mgrTargetFlowNo, companyName: mgrTargetUnit };
           store.flowMeta[mgrTargetFlowNo].safetyManager = val;
-          store.flowMeta[mgrTargetFlowNo].creditCode = credit;
-          store.flowMeta[mgrTargetFlowNo].maintUnit = maintUnit;
-          store.flowMeta[mgrTargetFlowNo].maintPhone = maintPhone;
         }
         if (mgrTargetUnit) {
           if (!store.unitMeta[mgrTargetUnit]) store.unitMeta[mgrTargetUnit] = {};
           store.unitMeta[mgrTargetUnit].safetyManager = val;
-          store.unitMeta[mgrTargetUnit].creditCode = credit;
-          store.unitMeta[mgrTargetUnit].maintUnit = maintUnit;
-          store.unitMeta[mgrTargetUnit].maintPhone = maintPhone;
         }
         const pKey = getSharedPhotoKey(mgrTargetFlowNo, mgrTargetUnit);
         if (modalInsPhoto) {
