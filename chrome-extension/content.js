@@ -227,6 +227,8 @@
       mfgDateStr: getMetaValue('制造日期'),
       floorsRaw: getMetaValue('层'),
       floors: Math.max(1, parseInt(getMetaValue('层'), 10) || 1),
+      stationsRaw: getMetaValue('站'),
+      stations: Math.max(1, parseInt(getMetaValue('站'), 10) || parseInt(getMetaValue('层'), 10) || 1),
       doorsRaw: getMetaValue('门'),
       doors: Math.max(1, parseInt(getMetaValue('门'), 10) || parseInt(getMetaValue('层'), 10) || 1),
       regCode: getMetaValue('注册代码'),
@@ -425,6 +427,11 @@
     }
 
     const filled = [];
+    const fillEmptyOnly = Boolean(ov.onlyFillEmpty);
+    const isBlankLike = (v) => {
+      const s = String(v || '').trim();
+      return !s || s === '/' || s === '-';
+    };
     const curCredit = getMetaValue('统一社会信用代码');
     const curManager = getMetaValue('安全管理人员');
     const curMaintUnit = getMetaValue('维护保养单位名称');
@@ -435,20 +442,19 @@
     const maintUnitVal = String(ov.maintUnit || (flowProf && flowProf.maintUnit) || (compProf && compProf.maintUnit) || '').trim();
     const maintPhoneVal = String(ov.maintPhone || (flowProf && flowProf.maintPhone) || (compProf && compProf.maintPhone) || '').trim();
 
-    if (creditVal && (!curCredit || ov.creditCode)) {
+    if (creditVal && (fillEmptyOnly ? isBlankLike(curCredit) : (!curCredit || ov.creditCode))) {
       setMetaValue('统一社会信用代码', creditVal);
       filled.push('统一社会信用代码');
     }
-    if (mgrVal && (!curManager || ov.safetyManager)) {
+    if (mgrVal && (fillEmptyOnly ? isBlankLike(curManager) : (!curManager || ov.safetyManager))) {
       setMetaValue('安全管理人员', mgrVal);
       filled.push('安全管理人员');
     }
-    const isBlankLike = (v) => !v || v === '/' || v === '-';
-    if (maintUnitVal && (isBlankLike(curMaintUnit) || ov.maintUnit)) {
+    if (maintUnitVal && (fillEmptyOnly ? isBlankLike(curMaintUnit) : (isBlankLike(curMaintUnit) || ov.maintUnit))) {
       setMetaValue('维护保养单位名称', maintUnitVal);
       filled.push('维保单位');
     }
-    if (maintPhoneVal && (isBlankLike(curMaintPhone) || ov.maintPhone)) {
+    if (maintPhoneVal && (fillEmptyOnly ? isBlankLike(curMaintPhone) : (isBlankLike(curMaintPhone) || ov.maintPhone))) {
       setMetaValue('维护保养单位电话', maintPhoneVal);
       filled.push('维保电话');
     }
@@ -1090,7 +1096,8 @@
       if (state.defaults.note !== undefined && state.defaults.note !== '') {
         setMetaValue('记事栏', state.defaults.note);
       }
-      const cnDate = Rules.isoToCnDate(state.defaults.inspectionDate) || Rules.formatDateCn(new Date());
+      const effectiveIsoDate = execOpts.inspectionDate || state.defaults.inspectionDate || Rules.formatDateIso(new Date());
+      const cnDate = Rules.isoToCnDate(effectiveIsoDate) || Rules.formatDateCn(new Date());
       setMetaValue('检验日期', cnDate);
       setMetaValue('整改确认日期', cnDate);
       if (state.defaults.syncAllDates !== false) {
@@ -1099,17 +1106,23 @@
       }
 
       const nextLabel = Rules.getNextInspectionLabel(state.switches.over15Years);
-      const nextMonth = Rules.calcNextInspectionMonth(state.defaults.inspectionDate || new Date());
+      const nextMonth = Rules.calcNextInspectionMonth(effectiveIsoDate);
       setMetaValue('下次', nextLabel);
       setMetaValue('日期', nextMonth);
 
-      // 若 [注册代码] 为空且 [使用登记证编号] 为 20 位数字，自动回填
+      // 若 [注册代码] 为空，优先用待办行/父窗口自带的真实注册代码 (seCode)，其次回退到 20 位登记证号
       const curCertNo = getMetaValue('使用登记证编号');
       const curRegCode = getMetaValue('注册代码');
-      let regFilled = false;
-      if (!curRegCode && /^\d{20}$/.test(curCertNo)) {
-        setMetaValue('注册代码', curCertNo);
-        regFilled = true;
+      const taskRegCode = (state.photos.parentTask && state.photos.parentTask.regCode) ? String(state.photos.parentTask.regCode).trim() : '';
+      let regFilled = '';
+      if (!curRegCode) {
+        if (taskRegCode) {
+          setMetaValue('注册代码', taskRegCode);
+          regFilled = '待办seCode';
+        } else if (/^\d{20}$/.test(curCertNo)) {
+          setMetaValue('注册代码', curCertNo);
+          regFilled = '20位登记证号';
+        }
       }
 
       // 若 [设备代码] 为空或 "/" / "-"，同步为 [注册代码]
@@ -1183,7 +1196,7 @@
       if (preservedFailSet.size > 0) {
         lines.push(`已保护原有 "×" 项：${Array.from(preservedFailSet).join('、')}`);
       }
-      if (regFilled) lines.push(`注册代码：已自动同步 20 位登记证号`);
+      if (regFilled) lines.push(`注册代码：已自动同步（${regFilled}）`);
       if (devCodeFilled) lines.push(`设备代码：已同步注册代码`);
       if (loadFixed) lines.push(`额定载重量：已清理重复单位 ${loadFixed}`);
       if (app3Filled > 0) lines.push(`附表三：已补 "-" ${app3Filled} 格`);
@@ -1191,6 +1204,13 @@
       if (companyRes.filled.length > 0) {
         lines.push(`单位/维保填充：${companyRes.filled.join('、')}`);
       }
+      const hasCustomFloors = String(state.floorConfig.floorStart || '').trim() !== '' && String(state.floorConfig.floorEnd || '').trim() !== '';
+      const rawF = parseInt(state.pageInfo.floorsRaw, 10);
+      const rawS = parseInt(state.pageInfo.stationsRaw, 10);
+      const floorStationWarn = (!hasCustomFloors && Number.isFinite(rawF) && Number.isFinite(rawS) && rawF > 0 && rawS > 0 && rawF !== rawS)
+        ? `⚠ 层(${rawF})≠站(${rawS})，请核对附表层号`
+        : '';
+      if (floorStationWarn) lines.push(floorStationWarn);
       lines.push(`附表一：已抽取 ${appRes.sampledFloors.join(', ')}（共 ${appRes.rows1.length} 行）`);
       lines.push(`附表二：已生成 ${firstF}~${lastF} 共 ${appRes.totalFloors} 门/层啮合深度`);
       if (photoRes && photoRes.message) {
@@ -1226,7 +1246,7 @@
         ok,
         appendixOk,
         photoOk,
-        summary: `标"-"${dashApplied}项${preservedFailSet.size > 0 ? `·保留×${preservedFailSet.size}` : ''} · 附表${shouldUploadAppendix ? (appRes.sync1.ok && appRes.sync2.ok ? '已传' : '异常') : '本地'}${photoRes ? ` · ${photoRes.message}` : ''}`,
+        summary: `标"-"${dashApplied}项${preservedFailSet.size > 0 ? `·保留×${preservedFailSet.size}` : ''}${floorStationWarn ? `·⚠层${rawF}≠站${rawS}` : ''} · 附表${shouldUploadAppendix ? (appRes.sync1.ok && appRes.sync2.ok ? '已传' : '异常') : '本地'}${photoRes ? ` · ${photoRes.message}` : ''}`,
         error: ok ? '' : errParts.join('；')
       };
     } catch (err) {
@@ -1246,7 +1266,7 @@
     <div class="ta-panel">
       <div class="ta-header">
         <div>
-          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.5.2</span></div>
+          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.6.0</span></div>
           <div class="ta-subtitle" id="ta-hdr-device">读取设备信息中...</div>
         </div>
         <button type="button" class="ta-icon-btn" id="ta-collapse-btn">收起</button>
@@ -2466,6 +2486,7 @@
             flowNo: String(taskRow.flowNo || ''),
             taskSeq: String(taskRow.taskSeq || ''),
             companyName: String(taskRow.companyName || ''),
+            regCode: String(taskRow.regCode || ''),
             existingCount: existingCount,
             treeType: 'record',
             canRefresh: false
@@ -2482,8 +2503,9 @@
         const fillRes = await runFillAll({
           uploadAppendix: Boolean(opts.uploadAppendix),
           uploadPhotos: Boolean(opts.uploadPhotos),
+          inspectionDate: opts.inspectionDate || '',
           skipBtnDisable: true,
-          overrides: msg.overrides || {}
+          overrides: Object.assign({ onlyFillEmpty: true }, msg.overrides || {})
         });
 
         let saveMsg = '';

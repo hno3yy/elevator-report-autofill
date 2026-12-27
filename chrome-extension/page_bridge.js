@@ -61,7 +61,8 @@
                 declareSeCode: code,
                 flowNo: code.length >= 12 ? code.slice(0, -3) : '',
                 taskSeq: code.length >= 12 ? code.slice(-3) : '',
-                companyName: String(r.useUnitName || r.unitNameDeclareForm || '').trim()
+                companyName: String(r.useUnitName || r.unitNameDeclareForm || '').trim(),
+                regCode: String(r.seCode || '').trim()
               };
             }
           }
@@ -95,6 +96,7 @@
       flowNo: (extra && extra.flowNo) || (declareSeCode.length >= 12 ? declareSeCode.slice(0, -3) : ''),
       taskSeq: (extra && extra.taskSeq) || (declareSeCode.length >= 12 ? declareSeCode.slice(-3) : ''),
       companyName: (extra && extra.companyName) || '',
+      regCode: (extra && extra.regCode) || '',
       existingCount: images.length,
       treeType: String((vm.record && vm.record.treeType) || ''),
       canRefresh: typeof vm.loadImages === 'function'

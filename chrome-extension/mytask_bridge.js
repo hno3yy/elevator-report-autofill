@@ -31,6 +31,10 @@
       unitNo: String(row.innerNum || '').trim(),
       installAddress: String(row.installAddress || '').trim(),
       deviceType: String(row.seNameReport || row.seName || '').trim(),
+      seName: String(row.seName || '').trim(),
+      seTypeView: String(row.seTypeView || '').trim(),
+      seKindView: String(row.seKindView || '').trim(),
+      reportSeVarieties: String(row.reportSeVarieties || '').trim(),
       model: String(row.seModel || '').trim(),
       paramView: String(row.paramView || '').trim(),
       testBookNum: String(row.testBookNum || '').trim(),
@@ -38,6 +42,7 @@
       contactPhone: String(row.linkManPhoneDeclareForm || '').trim(),
       seType: String(row.seType || '').trim(),
       examineType: String(row.examineType || '').trim(),
+      examineTypeView: String(row.examineTypeView || '').trim(),
       recordId: String(row.recordId || '').trim(),
       taskNodeName: String(row.taskNodeName || '').trim()
     };
@@ -332,15 +337,29 @@
     return resp.json();
   }
 
+  function isNonTractionElevator(task) {
+    if (!task || typeof task !== 'object') return false;
+    const text = [
+      task.seKindView || '',
+      task.reportSeVarieties || '',
+      task.deviceType || '',
+      task.seName || ''
+    ].join(' ');
+    return /扶梯|人行道|杂物|液压|斜行|防爆/.test(text);
+  }
+
   function pickBestRecordTemplate(list) {
     if (!Array.isArray(list) || !list.length) return null;
     const score = (item) => {
       const name = String((item && item.reportModalName) || '');
       let s = 0;
+      if (name.includes('曳引驱动乘客与载货电梯定期检验原始记录')) s += 200;
+      if (name.includes('附页细化')) s += 30;
       if (name.includes('原始记录')) s += 100;
       if (name.includes('定期')) s += 40;
       if (name.includes('曳引')) s += 20;
       if (name.includes('乘客') || name.includes('电梯')) s += 10;
+      if (/扶梯|人行道|杂物|液压|斜行|消防员/.test(name)) s -= 500;
       return s;
     };
     let best = list[0];
@@ -355,6 +374,35 @@
     return best;
   }
 
+  async function queryRecordTemplates(task) {
+    if (!task || !task.declareSeListId) {
+      return { ok: false, message: '缺少任务ID', templates: [], recommendedId: '' };
+    }
+    const { token, apiBase } = getAuthContext();
+    if (!token) {
+      return { ok: false, message: '未读取到登录 token', templates: [], recommendedId: '' };
+    }
+    const seType = encodeURIComponent(String(task.seType || '3000'));
+    const examType = encodeURIComponent(String(task.examineType || 'dq'));
+    const id = encodeURIComponent(String(task.declareSeListId));
+    const dicRes = await apiGetJson(
+      `${apiBase}/app/queryRecordDic?seType=${seType}&examType=${examType}&declareSeListId=${id}`,
+      token
+    );
+    if (!dicRes || !dicRes.success || !Array.isArray(dicRes.result) || !dicRes.result.length) {
+      return { ok: false, message: (dicRes && dicRes.message) || '未获取到可用原始记录模板', templates: [], recommendedId: '' };
+    }
+    const templates = dicRes.result
+      .filter((x) => x && x.id && x.reportModalName)
+      .map((x) => ({ id: String(x.id), name: String(x.reportModalName) }));
+    const best = pickBestRecordTemplate(dicRes.result);
+    return {
+      ok: templates.length > 0,
+      templates,
+      recommendedId: best && best.id ? String(best.id) : (templates[0] ? templates[0].id : '')
+    };
+  }
+
   async function resolveTaskEditUrl(task, opts = {}) {
     if (!task || !task.declareSeListId) {
       return { ok: false, message: '缺少任务ID (declareSeListId)' };
@@ -367,6 +415,7 @@
 
     // 1. 查询已有原始记录模板（严格区分接口报错与确定未建记录）
     let reportModalId = '';
+    let createdNew = false;
     try {
       const recRes = await apiGetJson(`${apiBase}/report/reportInfoTree/getRecordByDeclareSeListId?declareSeListId=${id}`, token);
       if (recRes && recRes.success && recRes.result && recRes.result.reportModalId) {
@@ -376,22 +425,20 @@
       return { ok: false, message: `查询已有原始记录失败(${err && err.message ? err.message : '网络异常'})，已跳过` };
     }
 
-    // 2. 若未建立原始记录，默认跳过（避免未经复制附页就新建空白表）
+    // 2. 若未建立原始记录，仅在显式允许新建且确认为曳引直梯定检时按所选模板创建
     if (!reportModalId) {
-      if (opts && opts.allowCreateBlank === true && task.seType && task.examineType) {
-        try {
-          const dicRes = await apiGetJson(
-            `${apiBase}/app/queryRecordDic?seType=${encodeURIComponent(task.seType)}&examType=${encodeURIComponent(task.examineType)}&declareSeListId=${id}`,
-            token
-          );
-          if (dicRes && dicRes.success && Array.isArray(dicRes.result) && dicRes.result.length > 0) {
-            const picked = pickBestRecordTemplate(dicRes.result);
-            if (picked && picked.id) reportModalId = String(picked.id);
-          }
-        } catch {}
+      if (isNonTractionElevator(task)) {
+        return { ok: false, message: `非曳引直梯（${task.deviceType || task.seName || task.seKindView}），已自动跳过` };
+      }
+      if (task.examineType && task.examineType !== 'dq') {
+        return { ok: false, message: `非定期检验任务（${task.examineTypeView || task.examineType}），已自动跳过` };
+      }
+      if (opts && opts.allowCreateBlank === true && opts.templateId) {
+        reportModalId = String(opts.templateId).trim();
+        createdNew = true;
       }
       if (!reportModalId) {
-        return { ok: false, message: '尚未建立原始记录（请先在平台复制附页/建表）' };
+        return { ok: false, message: '尚未建立原始记录（请先在面板选择模板并勾选“允许新建原始记录”）' };
       }
     }
 
@@ -421,7 +468,7 @@
 
     const docId = String(info.id);
     const editUrl = `${contextPath}/x-report/edit?id=${encodeURIComponent(docId)}&__token__=${encodeURIComponent(token)}&__dataDocContent__=content&uuid=${makeUuid()}`;
-    return { ok: true, docId, editUrl };
+    return { ok: true, docId, editUrl, createdNew };
   }
 
   window.addEventListener('message', async function (event) {
@@ -439,6 +486,9 @@
     try {
       if (msg.action === 'inspectTasks') {
         reply(true, inspectTasks());
+      } else if (msg.action === 'queryRecordTemplates') {
+        const r = await queryRecordTemplates(msg.task);
+        reply(Boolean(r && r.ok), r);
       } else if (msg.action === 'resolveTaskEditUrl') {
         const r = await resolveTaskEditUrl(msg.task, msg.options || {});
         reply(Boolean(r && r.ok), r);

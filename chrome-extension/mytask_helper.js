@@ -19,6 +19,15 @@
   let isBatchRunning = false;
   let batchCancelRequested = false;
   let userSelectedTargetKey = '';
+  let loadedTemplates = [];
+  let templateLoadKey = '';
+  let templateLoading = false;
+
+  function todayIso() {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
 
   function storageGet(keys) {
     return new Promise((resolve) => {
@@ -141,10 +150,58 @@
     };
   }
 
-  function findMatchedPairs(taskRows) {
-    if (!Rules || !importedRecords.length || !Array.isArray(taskRows)) return [];
+  function isTractionPeriodicTask(row) {
+    if (!row || typeof row !== 'object') return false;
+    const text = [
+      row.seKindView || '',
+      row.reportSeVarieties || '',
+      row.deviceType || '',
+      row.seName || ''
+    ].join(' ');
+    if (/扶梯|人行道|杂物|液压|斜行|防爆/.test(text)) return false;
+    if (row.examineType && row.examineType !== 'dq') return false;
+    return true;
+  }
+
+  function sanitizeConfigForReuse(sourceRec, targetRow) {
+    return {
+      declareSeListId: targetRow.declareSeListId || '',
+      declareSeCode: targetRow.declareSeCode || '',
+      flowNo: targetRow.flowNo || '',
+      taskSeq: targetRow.taskSeq || '',
+      projectName: targetRow.companyName || sourceRec.projectName || '',
+      unitLabel: targetRow.unitNo || (targetRow.taskSeq ? `#${targetRow.taskSeq}` : ''),
+      deviceId: targetRow.declareSeCode || '',
+      regCode: targetRow.regCode || '',
+      certNo: targetRow.certNo || '',
+      productNo: targetRow.productNo || '',
+      floorStart: '',
+      floorEnd: '',
+      missingFloors: '',
+      throughDoors: '',
+      devicePhoto: '',
+      checked: true,
+      switches: Object.assign({}, sourceRec.switches || {}),
+      overrides: Object.assign({}, sourceRec.overrides || {}),
+      elevatorAgeYears: sourceRec.elevatorAgeYears !== undefined && sourceRec.elevatorAgeYears !== null ? String(sourceRec.elevatorAgeYears) : '',
+      nodeOverrides: Object.assign({}, sourceRec.nodeOverrides || {}),
+      note: ''
+    };
+  }
+
+  function findMatchedPairs(taskRows, { reuseFirstConfig = false } = {}) {
+    if (!Rules || !importedRecords.length || !Array.isArray(taskRows)) {
+      return { pairs: [], skippedNonTraction: 0, reusedCount: 0 };
+    }
     const pairs = [];
+    const unmatchedEligible = [];
+    let skippedNonTraction = 0;
+
     taskRows.forEach((row) => {
+      if (!isTractionPeriodicTask(row)) {
+        skippedNonTraction += 1;
+        return;
+      }
       const m = Rules.matchRecordDetailed(importedRecords, {
         declareSeListId: row.declareSeListId,
         declareSeCode: row.declareSeCode,
@@ -156,21 +213,62 @@
         unitNo: row.unitNo
       });
       if (m && m.status === 'matched' && ['task_id', 'accept_code', 'exact'].includes(m.matchType)) {
-        pairs.push({ taskRow: row, record: m.record });
+        pairs.push({ taskRow: row, record: m.record, reusedConfig: false });
+      } else {
+        unmatchedEligible.push(row);
       }
     });
-    return pairs;
+
+    let reusedCount = 0;
+    if (reuseFirstConfig && unmatchedEligible.length > 0) {
+      const seedByFlow = new Map();
+      pairs.forEach((p) => {
+        const fn = p.taskRow.flowNo || '';
+        if (fn && !seedByFlow.has(fn)) seedByFlow.set(fn, p.record);
+      });
+      importedRecords.forEach((r) => {
+        if (r && r.checked !== false && r.flowNo && !seedByFlow.has(r.flowNo)) {
+          seedByFlow.set(r.flowNo, r);
+        }
+      });
+
+      unmatchedEligible.forEach((row) => {
+        const fn = row.flowNo || '';
+        const seed = fn ? seedByFlow.get(fn) : null;
+        if (seed) {
+          pairs.push({
+            taskRow: row,
+            record: sanitizeConfigForReuse(seed, row),
+            reusedConfig: true
+          });
+          reusedCount += 1;
+        }
+      });
+    }
+
+    return { pairs, skippedNonTraction, reusedCount };
+  }
+
+  function isReuseFlowEnabled() {
+    if (!barEl) return false;
+    const ck = barEl.querySelector('#ta-mt-opt-reuse-flow');
+    return Boolean(ck && ck.checked);
   }
 
   function buildTargetOptions() {
+    const reuseFirstConfig = isReuseFlowEnabled();
     const opts = [];
     if (lastState.selectedRows && lastState.selectedRows.length > 0) {
-      const pairs = findMatchedPairs(lastState.selectedRows);
+      const res = findMatchedPairs(lastState.selectedRows, { reuseFirstConfig });
+      const skipTxt = res.skippedNonTraction > 0 ? `·略过非直梯${res.skippedNonTraction}` : '';
+      const reuseTxt = res.reusedCount > 0 ? `·含复用${res.reusedCount}` : '';
       opts.push({
         key: 'selected',
-        label: `已勾选任务（${pairs.length}/${lastState.selectedRows.length} 台可匹配）`,
-        count: pairs.length,
-        pairs
+        label: `已勾选任务（${res.pairs.length}/${lastState.selectedRows.length} 台${reuseTxt}${skipTxt}）`,
+        count: res.pairs.length,
+        pairs: res.pairs,
+        skippedNonTraction: res.skippedNonTraction,
+        reusedCount: res.reusedCount
       });
     }
     const byFlow = new Map();
@@ -181,15 +279,19 @@
       byFlow.get(fn).push(row);
     });
     byFlow.forEach((rows, fn) => {
-      const pairs = findMatchedPairs(rows);
-      if (pairs.length > 0) {
+      const res = findMatchedPairs(rows, { reuseFirstConfig });
+      if (res.pairs.length > 0) {
         const comp = rows[0].companyName || '';
         const shortComp = comp.length > 8 ? comp.slice(0, 8) + '…' : comp;
+        const skipTxt = res.skippedNonTraction > 0 ? `·略非直梯${res.skippedNonTraction}` : '';
+        const reuseTxt = res.reusedCount > 0 ? `·含复用${res.reusedCount}` : '';
         opts.push({
           key: `flow:${fn}`,
-          label: `流转单 ${fn} · ${shortComp}（${pairs.length}/${rows.length} 台）`,
-          count: pairs.length,
-          pairs,
+          label: `流转单 ${fn} · ${shortComp}（${res.pairs.length}/${rows.length}${reuseTxt}${skipTxt}）`,
+          count: res.pairs.length,
+          pairs: res.pairs,
+          skippedNonTraction: res.skippedNonTraction,
+          reusedCount: res.reusedCount,
           flowNo: fn,
           companyName: comp
         });
@@ -198,12 +300,47 @@
     return opts;
   }
 
+  async function ensureTemplatesLoaded(opt, force = false) {
+    if (!barEl || templateLoading) return;
+    const sel = barEl.querySelector('#ta-mt-template');
+    if (!sel) return;
+    const firstTask = opt && opt.pairs && opt.pairs[0] ? opt.pairs[0].taskRow : null;
+    if (!firstTask || !firstTask.declareSeListId) return;
+    const key = `${firstTask.seType || '3000'}_${firstTask.examineType || 'dq'}`;
+    if (!force && templateLoadKey === key && loadedTemplates.length > 0) return;
+
+    templateLoading = true;
+    sel.innerHTML = '<option value="">加载平台模板中...</option>';
+    try {
+      const res = await callBridge('queryRecordTemplates', { task: firstTask }, 12000);
+      if (res && res.ok && Array.isArray(res.templates) && res.templates.length > 0) {
+        loadedTemplates = res.templates;
+        templateLoadKey = key;
+        const prev = sel.getAttribute('data-picked') || '';
+        sel.innerHTML = loadedTemplates
+          .map((t) => `<option value="${t.id}">${t.name}</option>`)
+          .join('');
+        const targetId = (prev && loadedTemplates.some((t) => t.id === prev))
+          ? prev
+          : (res.recommendedId || loadedTemplates[0].id);
+        sel.value = targetId;
+        sel.setAttribute('data-picked', targetId);
+      } else {
+        loadedTemplates = [];
+        sel.innerHTML = `<option value="">${(res && res.message) || '未获取到模板'}</option>`;
+      }
+    } finally {
+      templateLoading = false;
+    }
+  }
+
   function prefillBatchOverrideInputs(opt) {
     if (!barEl) return;
     const creditEl = barEl.querySelector('#ta-mt-credit');
+    const mgrEl = barEl.querySelector('#ta-mt-safety-mgr');
     const muEl = barEl.querySelector('#ta-mt-maint-unit');
     const mpEl = barEl.querySelector('#ta-mt-maint-phone');
-    if (!creditEl || !muEl || !mpEl) return;
+    if (!creditEl || !mgrEl || !muEl || !mpEl) return;
     const flowNo = opt && opt.flowNo ? opt.flowNo : '';
     const compName = opt && opt.companyName ? opt.companyName : '';
     const fp = flowNo && flowProfiles[flowNo] ? flowProfiles[flowNo] : null;
@@ -214,6 +351,9 @@
     }
     if (document.activeElement !== creditEl && !creditEl.value) {
       creditEl.value = (fp && fp.creditCode) || (cp && cp.creditCode) || '';
+    }
+    if (document.activeElement !== mgrEl && !mgrEl.value) {
+      mgrEl.value = (fp && fp.safetyManager) || (cp && cp.safetyManager) || '';
     }
     if (document.activeElement !== muEl && !muEl.value) {
       muEl.value = (fp && fp.maintUnit) || (cp && cp.maintUnit) || '';
@@ -236,7 +376,7 @@
     const prevVal = userSelectedTargetKey || sel.value;
     const opts = buildTargetOptions();
     if (!opts.length) {
-      sel.innerHTML = `<option value="">${importedRecords.length ? '本页暂无强匹配任务' : '请先导入回传包 JSON'}</option>`;
+      sel.innerHTML = `<option value="">${importedRecords.length ? '本页暂无强匹配直梯任务' : '请先导入回传包 JSON'}</option>`;
       runBtn.disabled = true;
       runBtn.textContent = '一键批量填充';
       return;
@@ -262,6 +402,7 @@
       runBtn.textContent = `一键批量填充（${chosen.count} 台）`;
     }
     prefillBatchOverrideInputs(chosen);
+    ensureTemplatesLoaded(chosen, false);
   }
 
   function appendLog(txt, color = '#cbd5e1') {
@@ -351,8 +492,26 @@
     const uploadAppendix = Boolean(barEl.querySelector('#ta-mt-opt-app').checked);
     const uploadPhotos = Boolean(barEl.querySelector('#ta-mt-opt-photo').checked);
     const autoSave = Boolean(barEl.querySelector('#ta-mt-opt-save').checked);
+    const allowCreateBlank = Boolean(barEl.querySelector('#ta-mt-opt-create').checked);
+    const inspectionDate = barEl.querySelector('#ta-mt-inspect-date').value || todayIso();
+
+    const tplSel = barEl.querySelector('#ta-mt-template');
+    let templateId = tplSel ? tplSel.value : '';
+    if (allowCreateBlank && !templateId) {
+      await ensureTemplatesLoaded(chosen, true);
+      templateId = tplSel ? tplSel.value : '';
+    }
+    if (allowCreateBlank && !templateId) {
+      appendLog('未获取到平台原始记录模板，请点“刷新”重试或取消勾选自动新建', '#fca5a5');
+      return;
+    }
+    const tplName = (tplSel && tplSel.selectedOptions && tplSel.selectedOptions[0])
+      ? tplSel.selectedOptions[0].textContent
+      : '';
+
     let overrides = {
       creditCode: barEl.querySelector('#ta-mt-credit').value.trim(),
+      safetyManager: barEl.querySelector('#ta-mt-safety-mgr').value.trim(),
       maintUnit: barEl.querySelector('#ta-mt-maint-unit').value.trim(),
       maintPhone: barEl.querySelector('#ta-mt-maint-phone').value.trim()
     };
@@ -361,21 +520,23 @@
       chosen.pairs.map((p) => String((p.taskRow && p.taskRow.companyName) || '').trim()).filter(Boolean)
     );
     const hasMixedCompanies = uniqueCompanies.size > 1;
-    const hasOverrides = Boolean(overrides.creditCode || overrides.maintUnit || overrides.maintPhone);
+    const hasOverrides = Boolean(overrides.creditCode || overrides.safetyManager || overrides.maintUnit || overrides.maintPhone);
     let mixedWarn = '';
     if (hasMixedCompanies && hasOverrides) {
       overrides = {};
-      mixedWarn = '\n\n⚠ 检测到多个不同使用单位，已自动忽略统一填写的信用代码/维保覆盖（防串单位）。';
+      mixedWarn = '\n\n⚠ 检测到多个不同使用单位，已自动忽略统一填写的信用代码/安全员/维保补空（防串单位）。';
     }
 
-    const actions = ['填主表'];
+    const actions = [allowCreateBlank ? '新建(如空白)+填主表' : '填主表'];
     if (uploadAppendix) actions.push('上传附表');
     if (uploadPhotos) actions.push('上传照片');
     if (autoSave) actions.push('自动保存');
-    const codeList = chosen.pairs.map((p) => (p.taskRow && (p.taskRow.declareSeCode || p.taskRow.unitNo)) || '-');
+    const codeList = chosen.pairs.map((p) => `${(p.taskRow && (p.taskRow.declareSeCode || p.taskRow.unitNo)) || '-'}${p.reusedConfig ? '(复用配置)' : ''}`);
     const previewCodes = codeList.slice(0, 10).join('\n') + (codeList.length > 10 ? `\n...等共 ${codeList.length} 台` : '');
+    const tplInfo = allowCreateBlank ? `\n新建模板：${tplName}` : '';
+    const skipInfo = chosen.skippedNonTraction > 0 ? `\n已自动跳过非直梯任务：${chosen.skippedNonTraction} 台` : '';
 
-    if ((uploadAppendix || uploadPhotos || autoSave) && !confirm(`即将对以下 ${chosen.pairs.length} 台任务执行：${actions.join(' + ')}\n\n${previewCodes}${mixedWarn}\n\n确认继续？`)) {
+    if ((allowCreateBlank || uploadAppendix || uploadPhotos || autoSave) && !confirm(`即将对以下 ${chosen.pairs.length} 台任务执行：${actions.join(' + ')}\n检验日期：${inspectionDate}${tplInfo}${skipInfo}\n\n${previewCodes}${mixedWarn}\n\n确认继续？`)) {
       return;
     }
 
@@ -391,7 +552,7 @@
     logBox.innerHTML = '';
     logBox.style.display = 'block';
     if (hasMixedCompanies && hasOverrides) {
-      appendLog('提示：勾选了多个不同使用单位，已禁用统一信用代码/维保覆盖防串单位', '#fcd34d');
+      appendLog('提示：勾选了多个不同使用单位，已禁用统一信用代码/安全员/维保补空防串单位', '#fcd34d');
     }
 
     let okCount = 0;
@@ -403,11 +564,14 @@
         appendLog(`已手动停止（剩余 ${total - i} 台未执行）`, '#fcd34d');
         break;
       }
-      const { taskRow, record } = chosen.pairs[i];
+      const { taskRow, record, reusedConfig } = chosen.pairs[i];
       const tag = taskRow.unitNo || `#${taskRow.taskSeq || i + 1}`;
       prog.textContent = `执行中 ${i + 1} / ${total}：${tag} · 成功 ${okCount} / 失败 ${failCount}`;
 
-      const resolved = await callBridge('resolveTaskEditUrl', { task: taskRow }, 20000);
+      const resolved = await callBridge('resolveTaskEditUrl', {
+        task: taskRow,
+        options: { allowCreateBlank, templateId }
+      }, 20000);
       if (!resolved || !resolved.ok || !resolved.editUrl) {
         failCount += 1;
         appendLog(`✗ ${tag}: ${(resolved && resolved.message) || '解析编辑页失败'}`, '#fca5a5');
@@ -429,15 +593,16 @@
         flowMeta: flowMetaSlice,
         unitMeta: unitMetaSlice,
         overrides,
-        options: { uploadAppendix, uploadPhotos, autoSave }
+        options: { uploadAppendix, uploadPhotos, autoSave, inspectionDate }
       });
 
+      const prefix = `${resolved.createdNew ? '[新建]' : ''}${reusedConfig ? '[复用]' : ''}`;
       if (res.ok) {
         okCount += 1;
-        appendLog(`✓ ${tag}: ${res.summary || '完成'}`, '#86efac');
+        appendLog(`✓ ${prefix}${tag}: ${res.summary || '完成'}`, '#86efac');
       } else {
         failCount += 1;
-        appendLog(`✗ ${tag}: ${res.error || '失败'}`, '#fca5a5');
+        appendLog(`✗ ${prefix}${tag}: ${res.error || '失败'}`, '#fca5a5');
       }
 
       if (i < total - 1 && !batchCancelRequested) {
@@ -499,11 +664,24 @@
             <button type="button" id="ta-mt-clear" style="flex:0.6;border:1px solid #475569;border-radius:6px;padding:5px 8px;background:#1e293b;color:#fca5a5;font-size:11px;cursor:pointer;">清空</button>
           </div>
           <select id="ta-mt-target" style="width:100%;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;padding:4px 6px;font-size:11px;"></select>
-          <input type="text" id="ta-mt-credit" placeholder="信用代码（选填，留空保留页面或已记忆值）" style="width:100%;box-sizing:border-box;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;padding:4px 6px;font-size:11px;">
+          <div style="display:flex;gap:4px;align-items:center;">
+            <select id="ta-mt-template" title="空白任务新建原始记录时使用的平台模板" style="flex:1;min-width:0;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;padding:4px 5px;font-size:10px;"><option value="">模板未加载（自动读取）</option></select>
+            <button type="button" id="ta-mt-load-tpl" style="border:1px solid #475569;border-radius:6px;background:#1e293b;color:#cbd5e1;padding:4px 6px;font-size:10px;cursor:pointer;white-space:nowrap;">刷新</button>
+          </div>
           <div style="display:flex;gap:5px;">
-            <input type="text" id="ta-mt-maint-unit" placeholder="维保单位（选填）" style="flex:1.2;min-width:0;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;padding:4px 6px;font-size:11px;">
+            <input type="text" id="ta-mt-credit" placeholder="信用代码（仅补空）" style="flex:1.4;min-width:0;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;padding:4px 6px;font-size:11px;">
+            <input type="text" id="ta-mt-safety-mgr" placeholder="安全员" style="flex:0.8;min-width:0;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;padding:4px 6px;font-size:11px;">
+          </div>
+          <div style="display:flex;gap:5px;">
+            <input type="text" id="ta-mt-maint-unit" placeholder="维保单位（仅补空）" style="flex:1.2;min-width:0;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;padding:4px 6px;font-size:11px;">
             <input type="text" id="ta-mt-maint-phone" placeholder="维保电话" style="flex:1;min-width:0;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;padding:4px 6px;font-size:11px;">
           </div>
+          <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:#cbd5e1;">
+            <span style="white-space:nowrap;">检验日期:</span>
+            <input type="date" id="ta-mt-inspect-date" value="${todayIso()}" style="flex:1;min-width:0;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;padding:2px 5px;font-size:11px;">
+          </div>
+          <label style="display:flex;align-items:center;gap:4px;font-size:10px;color:#fde68a;cursor:pointer;"><input type="checkbox" id="ta-mt-opt-create" checked>空白任务自动按所选模板新建原始记录</label>
+          <label style="display:flex;align-items:center;gap:4px;font-size:10px;color:#cbd5e1;cursor:pointer;"><input type="checkbox" id="ta-mt-opt-reuse-flow">同单其余未录梯复用本单首台配置(不含设备照/手填层)</label>
           <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#cbd5e1;">
             <label style="display:flex;align-items:center;gap:3px;cursor:pointer;"><input type="checkbox" id="ta-mt-opt-app" checked>上传附表</label>
             <label style="display:flex;align-items:center;gap:3px;cursor:pointer;"><input type="checkbox" id="ta-mt-opt-photo" checked>上传照片</label>
@@ -598,17 +776,33 @@
       refreshBatchUi();
     });
 
+    barEl.querySelector('#ta-mt-template').addEventListener('change', (e) => {
+      e.target.setAttribute('data-picked', e.target.value || '');
+    });
+
+    barEl.querySelector('#ta-mt-load-tpl').addEventListener('click', () => {
+      const opts = buildTargetOptions();
+      const chosen = opts.find((o) => o.key === barEl.querySelector('#ta-mt-target').value) || opts[0];
+      if (chosen) ensureTemplatesLoaded(chosen, true);
+    });
+
+    barEl.querySelector('#ta-mt-opt-reuse-flow').addEventListener('change', () => {
+      refreshBatchUi();
+    });
+
     barEl.querySelector('#ta-mt-target').addEventListener('change', () => {
       userSelectedTargetKey = barEl.querySelector('#ta-mt-target').value;
       const opts = buildTargetOptions();
       const chosen = opts.find((o) => o.key === userSelectedTargetKey);
       barEl.querySelector('#ta-mt-credit').value = '';
+      barEl.querySelector('#ta-mt-safety-mgr').value = '';
       barEl.querySelector('#ta-mt-maint-unit').value = '';
       barEl.querySelector('#ta-mt-maint-phone').value = '';
       if (chosen) {
         barEl.querySelector('#ta-mt-batch-run').textContent = `一键批量填充（${chosen.count} 台）`;
         barEl.querySelector('#ta-mt-batch-run').disabled = isBatchRunning || chosen.count === 0;
         prefillBatchOverrideInputs(chosen);
+        ensureTemplatesLoaded(chosen, false);
       }
     });
 
