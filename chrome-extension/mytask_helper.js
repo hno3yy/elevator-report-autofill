@@ -191,17 +191,12 @@
 
   function findMatchedPairs(taskRows, { reuseFirstConfig = false } = {}) {
     if (!Rules || !importedRecords.length || !Array.isArray(taskRows)) {
-      return { pairs: [], skippedNonTraction: 0, reusedCount: 0 };
+      return { pairs: [], reusedCount: 0 };
     }
     const pairs = [];
-    const unmatchedEligible = [];
-    let skippedNonTraction = 0;
+    const unmatchedRows = [];
 
     taskRows.forEach((row) => {
-      if (!isTractionPeriodicTask(row)) {
-        skippedNonTraction += 1;
-        return;
-      }
       const m = Rules.matchRecordDetailed(importedRecords, {
         declareSeListId: row.declareSeListId,
         declareSeCode: row.declareSeCode,
@@ -215,12 +210,12 @@
       if (m && m.status === 'matched' && ['task_id', 'accept_code', 'exact'].includes(m.matchType)) {
         pairs.push({ taskRow: row, record: m.record, reusedConfig: false });
       } else {
-        unmatchedEligible.push(row);
+        unmatchedRows.push(row);
       }
     });
 
     let reusedCount = 0;
-    if (reuseFirstConfig && unmatchedEligible.length > 0) {
+    if (reuseFirstConfig && unmatchedRows.length > 0) {
       const seedByFlow = new Map();
       pairs.forEach((p) => {
         const fn = p.taskRow.flowNo || '';
@@ -232,7 +227,7 @@
         }
       });
 
-      unmatchedEligible.forEach((row) => {
+      unmatchedRows.forEach((row) => {
         const fn = row.flowNo || '';
         const seed = fn ? seedByFlow.get(fn) : null;
         if (seed) {
@@ -246,7 +241,7 @@
       });
     }
 
-    return { pairs, skippedNonTraction, reusedCount };
+    return { pairs, reusedCount };
   }
 
   function isReuseFlowEnabled() {
@@ -260,14 +255,12 @@
     const opts = [];
     if (lastState.selectedRows && lastState.selectedRows.length > 0) {
       const res = findMatchedPairs(lastState.selectedRows, { reuseFirstConfig });
-      const skipTxt = res.skippedNonTraction > 0 ? `·略过非直梯${res.skippedNonTraction}` : '';
       const reuseTxt = res.reusedCount > 0 ? `·含复用${res.reusedCount}` : '';
       opts.push({
         key: 'selected',
-        label: `已勾选任务（${res.pairs.length}/${lastState.selectedRows.length} 台${reuseTxt}${skipTxt}）`,
+        label: `已勾选任务（${res.pairs.length}/${lastState.selectedRows.length} 台${reuseTxt}）`,
         count: res.pairs.length,
         pairs: res.pairs,
-        skippedNonTraction: res.skippedNonTraction,
         reusedCount: res.reusedCount
       });
     }
@@ -283,14 +276,12 @@
       if (res.pairs.length > 0) {
         const comp = rows[0].companyName || '';
         const shortComp = comp.length > 8 ? comp.slice(0, 8) + '…' : comp;
-        const skipTxt = res.skippedNonTraction > 0 ? `·略非直梯${res.skippedNonTraction}` : '';
         const reuseTxt = res.reusedCount > 0 ? `·含复用${res.reusedCount}` : '';
         opts.push({
           key: `flow:${fn}`,
-          label: `流转单 ${fn} · ${shortComp}（${res.pairs.length}/${rows.length}${reuseTxt}${skipTxt}）`,
+          label: `流转单 ${fn} · ${shortComp}（${res.pairs.length}/${rows.length}${reuseTxt}）`,
           count: res.pairs.length,
           pairs: res.pairs,
-          skippedNonTraction: res.skippedNonTraction,
           reusedCount: res.reusedCount,
           flowNo: fn,
           companyName: comp
@@ -376,7 +367,7 @@
     const prevVal = userSelectedTargetKey || sel.value;
     const opts = buildTargetOptions();
     if (!opts.length) {
-      sel.innerHTML = `<option value="">${importedRecords.length ? '本页暂无强匹配直梯任务' : '请先导入回传包 JSON'}</option>`;
+      sel.innerHTML = `<option value="">${importedRecords.length ? '本页暂无强匹配任务' : '请先导入回传包 JSON'}</option>`;
       runBtn.disabled = true;
       runBtn.textContent = '一键批量填充';
       return;
@@ -534,9 +525,8 @@
     const codeList = chosen.pairs.map((p) => `${(p.taskRow && (p.taskRow.declareSeCode || p.taskRow.unitNo)) || '-'}${p.reusedConfig ? '(复用配置)' : ''}`);
     const previewCodes = codeList.slice(0, 10).join('\n') + (codeList.length > 10 ? `\n...等共 ${codeList.length} 台` : '');
     const tplInfo = allowCreateBlank ? `\n新建模板：${tplName}` : '';
-    const skipInfo = chosen.skippedNonTraction > 0 ? `\n已自动跳过非直梯任务：${chosen.skippedNonTraction} 台` : '';
 
-    if ((allowCreateBlank || uploadAppendix || uploadPhotos || autoSave) && !confirm(`即将对以下 ${chosen.pairs.length} 台任务执行：${actions.join(' + ')}\n检验日期：${inspectionDate}${tplInfo}${skipInfo}\n\n${previewCodes}${mixedWarn}\n\n确认继续？`)) {
+    if ((allowCreateBlank || uploadAppendix || uploadPhotos || autoSave) && !confirm(`即将对以下 ${chosen.pairs.length} 台任务执行：${actions.join(' + ')}\n检验日期：${inspectionDate}${tplInfo}\n\n${previewCodes}${mixedWarn}\n\n确认继续？`)) {
       return;
     }
 

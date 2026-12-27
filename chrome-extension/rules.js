@@ -435,7 +435,11 @@
 
     if (base.length === 0) {
       const n = Math.max(1, parseInt(totalFloors, 10) || 1);
-      for (let f = 1; f <= n; f++) base.push(f);
+      const missing = parseMissingFloors(missingFloors);
+      for (let f = 1; f <= n; f++) {
+        if (missing.has(f)) continue;
+        base.push(f);
+      }
     }
 
     const extras = parseThroughDoors(throughDoors);

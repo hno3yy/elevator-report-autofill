@@ -425,14 +425,8 @@
       return { ok: false, message: `查询已有原始记录失败(${err && err.message ? err.message : '网络异常'})，已跳过` };
     }
 
-    // 2. 若未建立原始记录，仅在显式允许新建且确认为曳引直梯定检时按所选模板创建
+    // 2. 若未建立原始记录，仅在显式允许新建时按所选模板创建（默认推荐曳引直梯模板，不拦截其他类型）
     if (!reportModalId) {
-      if (isNonTractionElevator(task)) {
-        return { ok: false, message: `非曳引直梯（${task.deviceType || task.seName || task.seKindView}），已自动跳过` };
-      }
-      if (task.examineType && task.examineType !== 'dq') {
-        return { ok: false, message: `非定期检验任务（${task.examineTypeView || task.examineType}），已自动跳过` };
-      }
       if (opts && opts.allowCreateBlank === true && opts.templateId) {
         reportModalId = String(opts.templateId).trim();
         createdNew = true;

@@ -260,7 +260,7 @@
     return Rules.buildRealFloorList({
       floorStart: hasCustom ? fc.floorStart : '',
       floorEnd: hasCustom ? fc.floorEnd : '',
-      missingFloors: hasCustom ? fc.missingFloors : '',
+      missingFloors: fc.missingFloors || '',
       throughDoors: fc.throughDoors || '',
       totalFloors: getEffectiveTotalFloors()
     });
@@ -1204,13 +1204,6 @@
       if (companyRes.filled.length > 0) {
         lines.push(`单位/维保填充：${companyRes.filled.join('、')}`);
       }
-      const hasCustomFloors = String(state.floorConfig.floorStart || '').trim() !== '' && String(state.floorConfig.floorEnd || '').trim() !== '';
-      const rawF = parseInt(state.pageInfo.floorsRaw, 10);
-      const rawS = parseInt(state.pageInfo.stationsRaw, 10);
-      const floorStationWarn = (!hasCustomFloors && Number.isFinite(rawF) && Number.isFinite(rawS) && rawF > 0 && rawS > 0 && rawF !== rawS)
-        ? `⚠ 层(${rawF})≠站(${rawS})，请核对附表层号`
-        : '';
-      if (floorStationWarn) lines.push(floorStationWarn);
       lines.push(`附表一：已抽取 ${appRes.sampledFloors.join(', ')}（共 ${appRes.rows1.length} 行）`);
       lines.push(`附表二：已生成 ${firstF}~${lastF} 共 ${appRes.totalFloors} 门/层啮合深度`);
       if (photoRes && photoRes.message) {
@@ -1246,7 +1239,7 @@
         ok,
         appendixOk,
         photoOk,
-        summary: `标"-"${dashApplied}项${preservedFailSet.size > 0 ? `·保留×${preservedFailSet.size}` : ''}${floorStationWarn ? `·⚠层${rawF}≠站${rawS}` : ''} · 附表${shouldUploadAppendix ? (appRes.sync1.ok && appRes.sync2.ok ? '已传' : '异常') : '本地'}${photoRes ? ` · ${photoRes.message}` : ''}`,
+        summary: `标"-"${dashApplied}项${preservedFailSet.size > 0 ? `·保留×${preservedFailSet.size}` : ''} · 附表${shouldUploadAppendix ? (appRes.sync1.ok && appRes.sync2.ok ? '已传' : '异常') : '本地'}${photoRes ? ` · ${photoRes.message}` : ''}`,
         error: ok ? '' : errParts.join('；')
       };
     } catch (err) {
@@ -1266,7 +1259,7 @@
     <div class="ta-panel">
       <div class="ta-header">
         <div>
-          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.6.0</span></div>
+          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.6.1</span></div>
           <div class="ta-subtitle" id="ta-hdr-device">读取设备信息中...</div>
         </div>
         <button type="button" class="ta-icon-btn" id="ta-collapse-btn">收起</button>
@@ -1835,10 +1828,12 @@
     const isFreight = state.prediction ? state.prediction.isFreight : false;
     const isSide = state.switches.doorType === 'side';
     const pageN = Math.max(1, parseInt(state.pageInfo.floors, 10) || 1);
-    const pageDoors = Math.max(1, parseInt(state.pageInfo.doors, 10) || pageN);
+    const pageStations = Math.max(1, parseInt(state.pageInfo.stations, 10) || pageN);
+    const pageDoors = Math.max(1, parseInt(state.pageInfo.doors, 10) || pageStations);
     const floorList = getEffectiveFloorList();
     const sampled = Rules.sampleRealFloors(floorList);
     const hasThrough = Boolean(Rules.parseThroughDoors(state.floorConfig.throughDoors).length);
+    const hasMissing = Boolean(String(state.floorConfig.missingFloors || '').trim());
 
     root.querySelector('#ta-app-floors').value = String(getEffectiveTotalFloors());
     root.querySelector('#ta-floor-start').value = state.floorConfig.floorStart || '';
@@ -1852,12 +1847,12 @@
     if (!state.switches.over15Years) {
       previewText += '（未超15年，A1.2.7.2全"-"）';
     }
-    const targetCount = hasThrough ? pageDoors : pageN;
-    const targetLabel = hasThrough ? `门=${pageDoors}` : `层=${pageN}`;
-    if ((hasCustom || hasThrough) && floorList.length !== targetCount) {
+    const targetCount = hasThrough ? pageDoors : pageStations;
+    const targetLabel = hasThrough ? `门=${pageDoors}` : `站=${pageStations}`;
+    if ((hasCustom || hasMissing || hasThrough) && floorList.length !== targetCount) {
       previewText += ` | ⚠ 共 ${floorList.length} ≠ 页面[${targetLabel}]`;
       previewEl.style.color = '#b45309';
-    } else if (hasCustom || hasThrough) {
+    } else if (hasCustom || hasMissing || hasThrough) {
       previewText += ` | 共 ${floorList.length} 匹配页面`;
       previewEl.style.color = '#15803d';
     } else {
@@ -1933,16 +1928,15 @@
       });
     }
 
-    // 3. 同步真实楼层站与贯通门
+    // 3. 同步真实楼层站与贯通门（支持仅填缺层而不填起止层）
     if (rec.floorStart && rec.floorEnd) {
       state.floorConfig.floorStart = String(rec.floorStart);
       state.floorConfig.floorEnd = String(rec.floorEnd);
-      state.floorConfig.missingFloors = String(rec.missingFloors || '');
     } else {
       state.floorConfig.floorStart = '';
       state.floorConfig.floorEnd = '';
-      state.floorConfig.missingFloors = '';
     }
+    state.floorConfig.missingFloors = String(rec.missingFloors || '');
     state.floorConfig.throughDoors = String(rec.throughDoors || '');
     state.photos.devicePhoto = rec.devicePhoto || '';
     syncInspectorPhotoFromCompany();
