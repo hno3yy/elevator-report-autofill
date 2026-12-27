@@ -355,7 +355,7 @@
     return best;
   }
 
-  async function resolveTaskEditUrl(task) {
+  async function resolveTaskEditUrl(task, opts = {}) {
     if (!task || !task.declareSeListId) {
       return { ok: false, message: '缺少任务ID (declareSeListId)' };
     }
@@ -365,31 +365,34 @@
     }
     const id = encodeURIComponent(String(task.declareSeListId));
 
-    // 1. 查询已有原始记录模板
+    // 1. 查询已有原始记录模板（严格区分接口报错与确定未建记录）
     let reportModalId = '';
     try {
       const recRes = await apiGetJson(`${apiBase}/report/reportInfoTree/getRecordByDeclareSeListId?declareSeListId=${id}`, token);
       if (recRes && recRes.success && recRes.result && recRes.result.reportModalId) {
         reportModalId = String(recRes.result.reportModalId);
       }
-    } catch {}
-
-    // 2. 若未创建过原始记录，自动查询可用模板
-    if (!reportModalId && task.seType && task.examineType) {
-      try {
-        const dicRes = await apiGetJson(
-          `${apiBase}/app/queryRecordDic?seType=${encodeURIComponent(task.seType)}&examType=${encodeURIComponent(task.examineType)}&declareSeListId=${id}`,
-          token
-        );
-        if (dicRes && dicRes.success && Array.isArray(dicRes.result) && dicRes.result.length > 0) {
-          const picked = pickBestRecordTemplate(dicRes.result);
-          if (picked && picked.id) reportModalId = String(picked.id);
-        }
-      } catch {}
+    } catch (err) {
+      return { ok: false, message: `查询已有原始记录失败(${err && err.message ? err.message : '网络异常'})，已跳过` };
     }
 
+    // 2. 若未建立原始记录，默认跳过（避免未经复制附页就新建空白表）
     if (!reportModalId) {
-      return { ok: false, message: '未找到原始记录模板（请先在“办理”中确认该任务已生成原始记录）' };
+      if (opts && opts.allowCreateBlank === true && task.seType && task.examineType) {
+        try {
+          const dicRes = await apiGetJson(
+            `${apiBase}/app/queryRecordDic?seType=${encodeURIComponent(task.seType)}&examType=${encodeURIComponent(task.examineType)}&declareSeListId=${id}`,
+            token
+          );
+          if (dicRes && dicRes.success && Array.isArray(dicRes.result) && dicRes.result.length > 0) {
+            const picked = pickBestRecordTemplate(dicRes.result);
+            if (picked && picked.id) reportModalId = String(picked.id);
+          }
+        } catch {}
+      }
+      if (!reportModalId) {
+        return { ok: false, message: '尚未建立原始记录（请先在平台复制附页/建表）' };
+      }
     }
 
     // 3. 初始化/读取原始记录树
@@ -437,7 +440,7 @@
       if (msg.action === 'inspectTasks') {
         reply(true, inspectTasks());
       } else if (msg.action === 'resolveTaskEditUrl') {
-        const r = await resolveTaskEditUrl(msg.task);
+        const r = await resolveTaskEditUrl(msg.task, msg.options || {});
         reply(Boolean(r && r.ok), r);
       } else if (msg.action === 'refreshMyTaskTable') {
         const vm = findMyTaskVm();

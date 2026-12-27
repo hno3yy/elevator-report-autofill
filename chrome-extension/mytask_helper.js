@@ -18,6 +18,7 @@
   let barEl = null;
   let isBatchRunning = false;
   let batchCancelRequested = false;
+  let userSelectedTargetKey = '';
 
   function storageGet(keys) {
     return new Promise((resolve) => {
@@ -154,7 +155,7 @@
         productNo: row.productNo,
         unitNo: row.unitNo
       });
-      if (m && m.status === 'matched') {
+      if (m && m.status === 'matched' && ['task_id', 'accept_code', 'exact'].includes(m.matchType)) {
         pairs.push({ taskRow: row, record: m.record });
       }
     });
@@ -232,10 +233,10 @@
     badge.textContent = importedRecords.length ? `已导 ${importedRecords.length} 台` : '未导回传包';
     badge.style.color = importedRecords.length ? '#6ee7b7' : '#94a3b8';
 
-    const prevVal = sel.value;
+    const prevVal = userSelectedTargetKey || sel.value;
     const opts = buildTargetOptions();
     if (!opts.length) {
-      sel.innerHTML = `<option value="">${importedRecords.length ? '本页暂无可匹配流转单' : '请先导入回传包 JSON'}</option>`;
+      sel.innerHTML = `<option value="">${importedRecords.length ? '本页暂无强匹配任务' : '请先导入回传包 JSON'}</option>`;
       runBtn.disabled = true;
       runBtn.textContent = '一键批量填充';
       return;
@@ -244,11 +245,16 @@
     sel.innerHTML = opts
       .map((o) => `<option value="${o.key}">${o.label}</option>`)
       .join('');
-    if (prevVal && opts.some((o) => o.key === prevVal)) {
+    if (lastState.selectedRows && lastState.selectedRows.length > 0 && (!userSelectedTargetKey || userSelectedTargetKey === 'selected')) {
+      sel.value = 'selected';
+    } else if (userSelectedTargetKey && opts.some((o) => o.key === userSelectedTargetKey)) {
+      sel.value = userSelectedTargetKey;
+    } else if (prevVal && opts.some((o) => o.key === prevVal)) {
       sel.value = prevVal;
     } else {
+      const selOpt = opts.find((o) => o.key === 'selected');
       const firstFlow = opts.find((o) => o.key.startsWith('flow:'));
-      sel.value = firstFlow ? firstFlow.key : opts[0].key;
+      sel.value = selOpt ? selOpt.key : (firstFlow ? firstFlow.key : opts[0].key);
     }
     const chosen = opts.find((o) => o.key === sel.value) || opts[0];
     runBtn.disabled = isBatchRunning || !chosen || chosen.count === 0;
@@ -270,7 +276,7 @@
     box.scrollTop = box.scrollHeight;
   }
 
-  function runSingleTaskInWorker(editUrl, payload, timeoutReadyMs = 20000, timeoutDoneMs = 45000) {
+  function runSingleTaskInWorker(editUrl, expectedDocId, payload, timeoutReadyMs = 20000, timeoutDoneMs = 45000) {
     return new Promise((resolve) => {
       const iframe = document.createElement('iframe');
       iframe.style.cssText = 'position:fixed;left:-9999px;top:0;width:1200px;height:900px;opacity:0.01;pointer-events:none;border:0;';
@@ -299,6 +305,10 @@
         if (!d || d.source !== 'taian-autofill-batch') return;
         if (d.event === 'ready') {
           if (readyTimer) clearTimeout(readyTimer);
+          if (expectedDocId && d.docId && String(d.docId) !== String(expectedDocId)) {
+            finish({ ok: false, error: `打开文档ID不一致（预期 ${expectedDocId} vs 实际 ${d.docId}），已拦阻写入` });
+            return;
+          }
           doneTimer = setTimeout(() => {
             finish({ ok: false, error: '执行超时(45s)' });
           }, timeoutDoneMs);
@@ -341,13 +351,31 @@
     const uploadAppendix = Boolean(barEl.querySelector('#ta-mt-opt-app').checked);
     const uploadPhotos = Boolean(barEl.querySelector('#ta-mt-opt-photo').checked);
     const autoSave = Boolean(barEl.querySelector('#ta-mt-opt-save').checked);
-    const overrides = {
+    let overrides = {
       creditCode: barEl.querySelector('#ta-mt-credit').value.trim(),
       maintUnit: barEl.querySelector('#ta-mt-maint-unit').value.trim(),
       maintPhone: barEl.querySelector('#ta-mt-maint-phone').value.trim()
     };
 
-    if (autoSave && !confirm(`确定自动批量填充并保存这 ${chosen.pairs.length} 台任务吗？\n\n建议核对后再提交审核。`)) {
+    const uniqueCompanies = new Set(
+      chosen.pairs.map((p) => String((p.taskRow && p.taskRow.companyName) || '').trim()).filter(Boolean)
+    );
+    const hasMixedCompanies = uniqueCompanies.size > 1;
+    const hasOverrides = Boolean(overrides.creditCode || overrides.maintUnit || overrides.maintPhone);
+    let mixedWarn = '';
+    if (hasMixedCompanies && hasOverrides) {
+      overrides = {};
+      mixedWarn = '\n\n⚠ 检测到多个不同使用单位，已自动忽略统一填写的信用代码/维保覆盖（防串单位）。';
+    }
+
+    const actions = ['填主表'];
+    if (uploadAppendix) actions.push('上传附表');
+    if (uploadPhotos) actions.push('上传照片');
+    if (autoSave) actions.push('自动保存');
+    const codeList = chosen.pairs.map((p) => (p.taskRow && (p.taskRow.declareSeCode || p.taskRow.unitNo)) || '-');
+    const previewCodes = codeList.slice(0, 10).join('\n') + (codeList.length > 10 ? `\n...等共 ${codeList.length} 台` : '');
+
+    if ((uploadAppendix || uploadPhotos || autoSave) && !confirm(`即将对以下 ${chosen.pairs.length} 台任务执行：${actions.join(' + ')}\n\n${previewCodes}${mixedWarn}\n\n确认继续？`)) {
       return;
     }
 
@@ -362,6 +390,9 @@
     prog.style.display = 'block';
     logBox.innerHTML = '';
     logBox.style.display = 'block';
+    if (hasMixedCompanies && hasOverrides) {
+      appendLog('提示：勾选了多个不同使用单位，已禁用统一信用代码/维保覆盖防串单位', '#fcd34d');
+    }
 
     let okCount = 0;
     let failCount = 0;
@@ -392,7 +423,7 @@
         unitMetaSlice[taskRow.companyName] = companyProfiles[taskRow.companyName];
       }
 
-      const res = await runSingleTaskInWorker(resolved.editUrl, {
+      const res = await runSingleTaskInWorker(resolved.editUrl, resolved.docId, {
         taskRow,
         record,
         flowMeta: flowMetaSlice,
@@ -568,14 +599,15 @@
     });
 
     barEl.querySelector('#ta-mt-target').addEventListener('change', () => {
+      userSelectedTargetKey = barEl.querySelector('#ta-mt-target').value;
       const opts = buildTargetOptions();
-      const chosen = opts.find((o) => o.key === barEl.querySelector('#ta-mt-target').value);
+      const chosen = opts.find((o) => o.key === userSelectedTargetKey);
+      barEl.querySelector('#ta-mt-credit').value = '';
+      barEl.querySelector('#ta-mt-maint-unit').value = '';
+      barEl.querySelector('#ta-mt-maint-phone').value = '';
       if (chosen) {
         barEl.querySelector('#ta-mt-batch-run').textContent = `一键批量填充（${chosen.count} 台）`;
         barEl.querySelector('#ta-mt-batch-run').disabled = isBatchRunning || chosen.count === 0;
-        barEl.querySelector('#ta-mt-credit').value = '';
-        barEl.querySelector('#ta-mt-maint-unit').value = '';
-        barEl.querySelector('#ta-mt-maint-phone').value = '';
         prefillBatchOverrideInputs(chosen);
       }
     });

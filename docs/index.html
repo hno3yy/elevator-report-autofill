@@ -1467,7 +1467,6 @@
         if (sw.pitAccessible) tags.push({ t: '底坑有空间', c: '' });
         if (sw.hasBypassOverride) tags.push({ t: '老梯有旁路', c: '' });
 
-        const ov = rec.overrides || {};
         const nov = rec.nodeOverrides || {};
         if (rec.elevatorAgeYears !== undefined && rec.elevatorAgeYears !== '') {
           tags.push({ t: `第${rec.elevatorAgeYears}年`, c: Number(rec.elevatorAgeYears) >= 15 ? 'tag-warn' : 'tag-teal' });

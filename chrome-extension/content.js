@@ -58,7 +58,8 @@
     prediction: null,
     totalFloorsOverride: null,
     lastAppendix1Rows: null,
-    lastAppendix2Rows: null
+    lastAppendix2Rows: null,
+    lastAppendixFingerprint: ''
   };
 
   // ---------------- Storage 封装 ----------------
@@ -638,7 +639,7 @@
     }
   }
 
-  function generateCurrentAppendixData() {
+  function generateCurrentAppendixData({ reuseIfUnchanged = false } = {}) {
     const floorList = getEffectiveFloorList();
     const sampledFloors = Rules.sampleRealFloors(floorList);
     const isFreight = state.prediction ? state.prediction.isFreight : false;
@@ -647,6 +648,31 @@
     const gapMax = isFreight ? state.appendix.freightGapMax : state.appendix.passengerGapMax;
     const unfavorableMin = state.switches.doorType === 'side' ? state.appendix.sideGapMin : state.appendix.centerGapMin;
     const unfavorableMax = state.switches.doorType === 'side' ? state.appendix.sideGapMax : state.appendix.centerGapMax;
+
+    const fp = JSON.stringify({
+      floorList,
+      sampledFloors,
+      over15Years: Boolean(state.switches.over15Years),
+      over15GapMode: state.appendix.over15GapMode,
+      isFreight,
+      doorType: state.switches.doorType,
+      gapMin,
+      gapMax,
+      unfavorableMin,
+      unfavorableMax,
+      lockMin: state.appendix.lockDepthMin,
+      lockMax: state.appendix.lockDepthMax,
+      floorLabelFormat: state.appendix.floorLabelFormat
+    });
+    if (reuseIfUnchanged && state.lastAppendix1Rows && state.lastAppendix2Rows && state.lastAppendixFingerprint === fp) {
+      return {
+        floorList,
+        totalFloors: floorList.length,
+        sampledFloors,
+        rows1: state.lastAppendix1Rows,
+        rows2: state.lastAppendix2Rows
+      };
+    }
 
     const rows1 = Rules.generateAppendix1Rows({
       floorList,
@@ -671,11 +697,12 @@
 
     state.lastAppendix1Rows = rows1;
     state.lastAppendix2Rows = rows2;
+    state.lastAppendixFingerprint = fp;
     return { floorList, totalFloors: floorList.length, sampledFloors, rows1, rows2 };
   }
 
-  async function fillAppendixTables({ upload = false } = {}) {
-    const { floorList, totalFloors, sampledFloors, rows1, rows2 } = generateCurrentAppendixData();
+  async function fillAppendixTables({ upload = false, reuseIfUnchanged = false } = {}) {
+    const { floorList, totalFloors, sampledFloors, rows1, rows2 } = generateCurrentAppendixData({ reuseIfUnchanged });
 
     const ta1 = document.getElementById('frmTab_Data_chaosheng_bwqx');
     const div1 = document.getElementById('frmTabDiv_chaosheng_bwqx');
@@ -944,6 +971,9 @@
       return { status: 'error', message: '未识别到外层 taskId(declareSeListId)，请使用“下载照片”或从外层批量上传' };
     }
 
+    if (!force && (ctx.existingCount === null || ctx.existingCount === undefined)) {
+      return { status: 'unknown', message: '无法确认平台已有照片数量，已跳过自动上传（防重复）' };
+    }
     if (!force && ctx.existingCount > 0) {
       return { status: 'skipped', message: `当前报告已有 ${ctx.existingCount} 张照片，已跳过自动上传（防重复；如需补传请点“单独上传照片”）` };
     }
@@ -979,8 +1009,13 @@
     const badge = root.querySelector('#ta-photo-badge');
     const ctx = state.photos.parentTask;
     if (ctx && ctx.declareSeListId) {
-      badge.className = ctx.existingCount > 0 ? 'ta-badge ta-badge-blue' : 'ta-badge ta-badge-green';
-      badge.textContent = `平台已有 ${ctx.existingCount} 张`;
+      if (ctx.existingCount === null || ctx.existingCount === undefined) {
+        badge.className = 'ta-badge ta-badge-amber';
+        badge.textContent = '数量未知';
+      } else {
+        badge.className = ctx.existingCount > 0 ? 'ta-badge ta-badge-blue' : 'ta-badge ta-badge-green';
+        badge.textContent = `平台已有 ${ctx.existingCount} 张`;
+      }
     } else {
       badge.className = 'ta-badge ta-badge-gray';
       badge.textContent = '未连任务ID';
@@ -1012,6 +1047,12 @@
 
   // ---------------- 主填充流程 ----------------
   async function runFillAll(execOpts = {}) {
+    const isInteractive = !execOpts.skipBtnDisable;
+    if (isInteractive && state.matchInfo && ['conflict', 'wrong_task'].includes(state.matchInfo.status)) {
+      if (!confirm(`当前回传包存在匹配问题：${state.matchInfo.message}\n\n确定仍按当前面板配置执行填充吗？`)) {
+        return { ok: false, appendixOk: false, photoOk: false, summary: '用户取消', error: '匹配冲突取消' };
+      }
+    }
     const btn = root.querySelector('#ta-btn-fill-all');
     if (btn && !execOpts.skipBtnDisable) btn.disabled = true;
     try {
@@ -1026,11 +1067,20 @@
         }
       });
 
-      metaList.forEach((md) => setMetaValue(md, '√'));
+      // 保护页面上已有的 "×"（不合格）项，避免静默覆盖异常记录
+      const preservedFailSet = new Set();
+      metaList.forEach((md) => {
+        if (getMetaValue(md) === '×') {
+          preservedFailSet.add(md);
+        } else {
+          setMetaValue(md, '√');
+        }
+      });
 
       const dashList = Rules.computeDashMetaList(state.switches);
       let dashApplied = 0;
       dashList.forEach((md) => {
+        if (preservedFailSet.has(md)) return;
         dashApplied += setMetaValue(md, '-');
       });
 
@@ -1116,7 +1166,7 @@
       const shouldUploadPhotos = execOpts.uploadPhotos !== undefined
         ? Boolean(execOpts.uploadPhotos)
         : Boolean(state.defaults.autoUploadPhotos);
-      const appRes = await fillAppendixTables({ upload: shouldUploadAppendix });
+      const appRes = await fillAppendixTables({ upload: shouldUploadAppendix, reuseIfUnchanged: false });
 
       let photoRes = null;
       if (shouldUploadPhotos && (state.photos.devicePhoto || state.photos.inspectorPhoto)) {
@@ -1127,9 +1177,12 @@
       const lastF = appRes.floorList[appRes.floorList.length - 1];
       const lines = [
         '填充完成，请核对后手动保存',
-        `检验项目：共 ${metaList.length} 项（已标 "-" ${dashApplied} 项）`,
+        `检验项目：共 ${metaList.length} 项（已标 "-" ${dashApplied} 项${preservedFailSet.size > 0 ? `，已保留原有 "×" ${preservedFailSet.size} 项` : ''}）`,
         `日期：${cnDate}${state.defaults.syncAllDates !== false ? '（四日期已同步）' : ''} | ${nextLabel}：${nextMonth}`
       ];
+      if (preservedFailSet.size > 0) {
+        lines.push(`已保护原有 "×" 项：${Array.from(preservedFailSet).join('、')}`);
+      }
       if (regFilled) lines.push(`注册代码：已自动同步 20 位登记证号`);
       if (devCodeFilled) lines.push(`设备代码：已同步注册代码`);
       if (loadFixed) lines.push(`额定载重量：已清理重复单位 ${loadFixed}`);
@@ -1146,34 +1199,40 @@
 
       const isLocal = appRes.sync1.reason === 'local_file' && appRes.sync2.reason === 'local_file';
       const isSkippedUpload = appRes.sync1.reason === 'skipped_upload' && appRes.sync2.reason === 'skipped_upload';
-      let ok = true;
+      const appendixOk = isSkippedUpload || isLocal || (appRes.sync1.ok && appRes.sync2.ok);
+      const photoOk = !shouldUploadPhotos || !photoRes || !['error', 'partial', 'unknown'].includes(photoRes.status);
+      const ok = Boolean(appendixOk && photoOk);
+      const errParts = [];
+
       if (isSkippedUpload) {
         lines.push('附表同步：仅更新本地预览与缓存（未上传服务器；确认后可点“生成并上传附表”）');
-        showStatus(lines.join('\n'), 'success');
       } else if (appRes.sync1.ok && appRes.sync2.ok) {
         lines.push('附表同步：服务端导入成功并已刷新');
-        showStatus(lines.join('\n'), 'success');
       } else if (isLocal) {
         lines.push('附表同步：本地离线页面，已更新预览');
-        showStatus(lines.join('\n'), 'success');
       } else {
-        ok = false;
         const errTip = [
           appRes.sync1.ok ? '附表一已同步' : `附表一未同步(${appRes.sync1.message})`,
           appRes.sync2.ok ? '附表二已同步' : `附表二未同步(${appRes.sync2.message})`
         ].join('；');
+        errParts.push(errTip);
         lines.push(`附表提示：${errTip}。可用下方“复制TSV/下载.xls”或双击附表弹窗一键填入。`);
-        showStatus(lines.join('\n'), 'warn');
       }
+      if (!photoOk && photoRes && photoRes.message) {
+        errParts.push(photoRes.message);
+      }
+      showStatus(lines.join('\n'), ok ? 'success' : 'warn');
       return {
         ok,
-        summary: `标"-"${dashApplied}项 · 附表${shouldUploadAppendix ? (appRes.sync1.ok && appRes.sync2.ok ? '已传' : '异常') : '本地'}${photoRes ? ` · ${photoRes.message}` : ''}`,
-        error: ok ? '' : lines[lines.length - 1]
+        appendixOk,
+        photoOk,
+        summary: `标"-"${dashApplied}项${preservedFailSet.size > 0 ? `·保留×${preservedFailSet.size}` : ''} · 附表${shouldUploadAppendix ? (appRes.sync1.ok && appRes.sync2.ok ? '已传' : '异常') : '本地'}${photoRes ? ` · ${photoRes.message}` : ''}`,
+        error: ok ? '' : errParts.join('；')
       };
     } catch (err) {
       const msg = err && err.message ? err.message : String(err);
       showStatus(`填充出错：${msg}`, 'error');
-      return { ok: false, summary: '', error: msg };
+      return { ok: false, appendixOk: false, photoOk: false, summary: '', error: msg };
     } finally {
       if (btn && !execOpts.skipBtnDisable) btn.disabled = false;
     }
@@ -1187,7 +1246,7 @@
     <div class="ta-panel">
       <div class="ta-header">
         <div>
-          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.5.0</span></div>
+          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.5.2</span></div>
           <div class="ta-subtitle" id="ta-hdr-device">读取设备信息中...</div>
         </div>
         <button type="button" class="ta-icon-btn" id="ta-collapse-btn">收起</button>
@@ -1872,10 +1931,25 @@
     renderPhotoSection();
   }
 
+  function resetAppliedRecordState() {
+    state.floorConfig = { floorStart: '', floorEnd: '', missingFloors: '', throughDoors: '' };
+    state.ageYearsOverride = '';
+    state.lastAppendix1Rows = null;
+    state.lastAppendix2Rows = null;
+    state.lastAppendixFingerprint = '';
+    const ageInput = root.querySelector('#ta-inp-age-years');
+    if (ageInput) ageInput.value = '';
+    state.photos.devicePhoto = '';
+    applyPagePrediction();
+    syncInspectorPhotoFromCompany();
+    renderPhotoSection();
+  }
+
   function runAutoMatch(silentIfNone = true) {
     if (!state.importedRecords.length) {
       state.matchedIndex = -1;
       state.matchInfo = null;
+      resetAppliedRecordState();
       renderImportSection();
       return;
     }
@@ -1899,10 +1973,12 @@
     } else if (res && ['conflict', 'wrong_task', 'unchecked', 'ambiguous'].includes(res.status)) {
       state.matchedIndex = -1;
       state.matchInfo = res;
+      resetAppliedRecordState();
       showStatus(res.message, 'warn');
     } else {
       state.matchedIndex = -1;
       state.matchInfo = null;
+      resetAppliedRecordState();
       if (!silentIfNone) {
         showStatus('未自动命中当前电梯，请从下拉列表选择（已将同流转单/本单位置顶）', 'warn');
       }
@@ -2030,8 +2106,9 @@
       state.matchedIndex = -1;
       state.matchInfo = null;
       await storageSet({ [STORAGE_KEYS.IMPORTED_RECORDS]: [] });
+      resetAppliedRecordState();
       renderImportSection();
-      showStatus('已清空导入的 JSON 记录', 'info');
+      showStatus('已清空导入的 JSON 记录并重置已套用项', 'info');
     });
 
     root.querySelector('#ta-record-select').addEventListener('change', (e) => {
@@ -2257,7 +2334,7 @@
     bindRangeInput('#ta-lock-max', () => 'lockDepthMax');
 
     root.querySelector('#ta-btn-fill-appendix').addEventListener('click', async () => {
-      const res = await fillAppendixTables({ upload: true });
+      const res = await fillAppendixTables({ upload: true, reuseIfUnchanged: true });
       if (res.sync1.ok && res.sync2.ok) {
         showStatus(`附表一(${res.rows1.length}行)、附表二(${res.rows2.length}行)已同步服务端并刷新`, 'success');
       } else if (res.sync1.reason === 'local_file') {
@@ -2389,7 +2466,7 @@
             flowNo: String(taskRow.flowNo || ''),
             taskSeq: String(taskRow.taskSeq || ''),
             companyName: String(taskRow.companyName || ''),
-            existingCount: existingCount !== null ? existingCount : 0,
+            existingCount: existingCount,
             treeType: 'record',
             canRefresh: false
           };
@@ -2412,6 +2489,14 @@
         let saveMsg = '';
         let saveOk = true;
         if (opts.autoSave) {
+          if (!fillRes.ok) {
+            reply({
+              ok: false,
+              summary: `${fillRes.summary || ''} · 前序失败已中止保存`,
+              error: fillRes.error || '附表或照片步骤失败，未执行保存'
+            });
+            return;
+          }
           const saveRes = await callPageBridge('saveReportForm', {}, 15000);
           saveOk = Boolean(saveRes && saveRes.ok);
           saveMsg = (saveRes && saveRes.detail && saveRes.detail.msg) || (saveOk ? '已保存' : '保存失败');

@@ -957,15 +957,45 @@
     const pageFlow = (pageIds && pageIds.flowNo) ? String(pageIds.flowNo).trim() : pageCodeParsed.flowNo;
     const pageCompany = pageIds && pageIds.companyName ? String(pageIds.companyName).trim() : '';
 
-    // 第 1 级：declareSeListId 任务主键精确匹配
+    // 第 1 级：declareSeListId 任务主键精确匹配（查重 + 核验身份一致性）
+    const hasIdentityConflict = (hit) => {
+      const pageCert = normalizeStrict(pageIds && pageIds.certNo);
+      const recCert = normalizeStrict(hit.certNo);
+      if (pageCert && recCert && pageCert !== recCert) {
+        return `任务标识一致但登记证号冲突（页面 ${pageCert} vs 包内 ${recCert}）`;
+      }
+      if (pageCompany && hit.projectName && !companiesMatch(hit.projectName, pageCompany) && !(pageCert && recCert && pageCert === recCert)) {
+        return `任务标识一致但使用单位冲突（页面 ${pageCompany} vs 包内 ${hit.projectName}）`;
+      }
+      return '';
+    };
+
     if (pageTaskId) {
-      const hit = indexed.find((r) => r.declareSeListId && String(r.declareSeListId).trim() === pageTaskId);
-      if (hit) {
+      const hits = indexed.filter((r) => r.declareSeListId && String(r.declareSeListId).trim() === pageTaskId);
+      if (hits.length > 1) {
+        return {
+          status: 'conflict',
+          message: `回传包内存在 ${hits.length} 条重复任务ID（${pageTaskId}），已禁止自动套用`,
+          candidates: hits
+        };
+      }
+      if (hits.length === 1) {
+        const hit = hits[0];
         const recCode = parseAcceptanceCode(hit.declareSeCode).declareSeCode;
         if (pageCode && recCode && recCode !== pageCode) {
           return {
             status: 'conflict',
             message: `任务ID一致但受理编号冲突（页面 ${pageCode} vs 包内 ${recCode}），已禁止自动套用`,
+            record: hit,
+            index: hit._idx,
+            candidates: [hit]
+          };
+        }
+        const idErr = hasIdentityConflict(hit);
+        if (idErr) {
+          return {
+            status: 'conflict',
+            message: `${idErr}，已禁止自动套用`,
             record: hit,
             index: hit._idx,
             candidates: [hit]
@@ -992,15 +1022,33 @@
       }
     }
 
-    // 第 2 级：完整 15 位受理编号精确匹配
+    // 第 2 级：完整 15 位受理编号精确匹配（查重 + 核验身份一致性）
     if (pageCode) {
-      const hit = indexed.find((r) => r.declareSeCode && parseAcceptanceCode(r.declareSeCode).declareSeCode === pageCode);
-      if (hit) {
+      const hits = indexed.filter((r) => r.declareSeCode && parseAcceptanceCode(r.declareSeCode).declareSeCode === pageCode);
+      if (hits.length > 1) {
+        return {
+          status: 'conflict',
+          message: `回传包内存在 ${hits.length} 条重复受理编号（${pageCode}），已禁止自动套用`,
+          candidates: hits
+        };
+      }
+      if (hits.length === 1) {
+        const hit = hits[0];
         const recTaskId = hit.declareSeListId ? String(hit.declareSeListId).trim() : '';
         if (pageTaskId && recTaskId && recTaskId !== pageTaskId) {
           return {
             status: 'conflict',
             message: `受理编号一致但任务ID冲突（页面 ${pageTaskId} vs 包内 ${recTaskId}），已禁止自动套用`,
+            record: hit,
+            index: hit._idx,
+            candidates: [hit]
+          };
+        }
+        const idErr = hasIdentityConflict(hit);
+        if (idErr) {
+          return {
+            status: 'conflict',
+            message: `${idErr}，已禁止自动套用`,
             record: hit,
             index: hit._idx,
             candidates: [hit]
