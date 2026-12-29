@@ -21,6 +21,7 @@
     LAST_APPENDIX_TABLES: 'lastAppendixTables'
   };
 
+  const ENABLE_PHOTO_FEATURE = false; // 暂缓启用照片上传（保留代码，后续改 true 即可恢复）
   const DEFAULT_INSTRUMENT_PRESET = Rules.DEFAULT_INSTRUMENT_PRESET;
 
   const state = {
@@ -1176,9 +1177,9 @@
       const shouldUploadAppendix = execOpts.uploadAppendix !== undefined
         ? Boolean(execOpts.uploadAppendix)
         : Boolean(state.defaults.autoUploadAppendix);
-      const shouldUploadPhotos = execOpts.uploadPhotos !== undefined
+      const shouldUploadPhotos = ENABLE_PHOTO_FEATURE && (execOpts.uploadPhotos !== undefined
         ? Boolean(execOpts.uploadPhotos)
-        : Boolean(state.defaults.autoUploadPhotos);
+        : Boolean(state.defaults.autoUploadPhotos));
       const appRes = await fillAppendixTables({ upload: shouldUploadAppendix, reuseIfUnchanged: false });
 
       let photoRes = null;
@@ -1259,7 +1260,7 @@
     <div class="ta-panel">
       <div class="ta-header">
         <div>
-          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.6.1</span></div>
+          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.6.2</span></div>
           <div class="ta-subtitle" id="ta-hdr-device">读取设备信息中...</div>
         </div>
         <button type="button" class="ta-icon-btn" id="ta-collapse-btn">收起</button>
@@ -1320,8 +1321,8 @@
           <div class="ta-tip" id="ta-import-tip">支持手机端「电梯定检清单」导出的 v2 JSON，自动导入安全员、现场照片并按单位+梯号/编号匹配。</div>
         </div>
 
-        <!-- 现场照片上传 -->
-        <div class="ta-card">
+        <!-- 现场照片上传（暂时隐藏，保留代码后续开启） -->
+        <div class="ta-card" id="ta-photo-card" style="${ENABLE_PHOTO_FEATURE ? '' : 'display:none;'}">
           <div class="ta-card-title">
             <span>现场照片上传 (jc-video)</span>
             <span id="ta-photo-badge" class="ta-badge ta-badge-gray">检测中</span>

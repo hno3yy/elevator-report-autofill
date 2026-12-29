@@ -791,7 +791,7 @@
             <div class="field-label"><span>安全管理人员（选填，同单位自动共用）</span></div>
             <input type="text" id="inpSafetyMgr" placeholder="填入后电脑插件会自动填进红框" autocomplete="off" />
           </div>
-          <div class="field">
+          <div class="field" id="editorInsPhotoField">
             <div class="field-label"><span>本单位检验人员合照（同单位共用 1 张）</span><span id="editorInsSize" style="font-weight:500;"></span></div>
             <div class="photo-row">
               <div class="photo-thumb" id="editorInsThumb">未拍照</div>
@@ -808,7 +808,7 @@
         </section>
 
         <!-- 1.5 本台设备唯一性编号照片 -->
-        <section class="card">
+        <section class="card" id="editorDevPhotoCard">
           <div class="card-title">
             <span>本台设备唯一性编号照片</span>
             <span class="card-sub" id="editorDevSize">未拍照</span>
@@ -930,7 +930,7 @@
       <div class="modal">
         <h3 id="mgrModalTitle">编辑单位共用信息</h3>
         <input type="text" id="inpMgrModal" placeholder="输入安全管理人员姓名" />
-        <div class="photo-row">
+        <div class="photo-row" id="modalInsPhotoRow">
           <div class="photo-thumb" id="modalInsThumb">未拍照</div>
           <div style="flex:1;min-width:0;">
             <div style="font-size:12px;font-weight:600;color:#1e293b;">检验人员合照（共用）</div>
@@ -988,6 +988,7 @@
 
       const STORAGE_KEY = 'taian_autofill_mobile_v2';
       const DRAFT_KEY = 'taian_autofill_mobile_draft_v2';
+      const ENABLE_PHOTO_FEATURE = false; // 暂缓启用照片功能（保留代码，后续改 true 即可恢复）
 
       const DEFAULT_SWITCHES = {
         machineRoom: 'with_room',   // 'with_room' | 'mrl'
@@ -1515,13 +1516,15 @@
           const meta = getSharedMeta(flowNo, unitName);
           const mgrText = meta.safetyManager ? `安全员：${esc(meta.safetyManager)}` : '未填安全员';
           const photoKey = getSharedPhotoKey(flowNo, unitName);
-          const insEntry = photoCache[photoKey];
+          const insEntry = ENABLE_PHOTO_FEATURE ? photoCache[photoKey] : null;
           const insThumbHtml = insEntry && insEntry.dataUrl
             ? `<div class="photo-thumb photo-thumb-sm" data-view-photo="${esc(photoKey)}"><img src="${insEntry.dataUrl}" alt="检验员" /></div>`
             : '';
           const titleLine = flowNo
             ? `<div style="font-size:11px;color:#0f766e;font-weight:700;">流转单 ${esc(flowNo)}</div><div class="unit-name">${esc(unitName)}（${items.length} 台）</div>`
             : `<div class="unit-name">${esc(unitName)}（${items.length} 台）</div>`;
+          const insStatusText = ENABLE_PHOTO_FEATURE ? (insEntry ? ' · ✓ 检验员照' : ' · 缺检验员照') : '';
+          const grpBtnText = ENABLE_PHOTO_FEATURE ? '安全员/合照' : '安全员';
 
           html += `
             <div class="unit-card">
@@ -1529,13 +1532,13 @@
                 ${insThumbHtml}
                 <div style="min-width:0;flex:1;">
                   ${titleLine}
-                  <div class="unit-mgr">${mgrText}${insEntry ? ' · ✓ 检验员照' : ' · 缺检验员照'}</div>
+                  <div class="unit-mgr">${mgrText}${insStatusText}</div>
                 </div>
-                <button type="button" class="unit-meta-btn" data-edit-grp="${esc(groupKey)}" data-grp-flow="${esc(flowNo)}" data-grp-unit="${esc(unitName)}">安全员/合照</button>
+                <button type="button" class="unit-meta-btn" data-edit-grp="${esc(groupKey)}" data-grp-flow="${esc(flowNo)}" data-grp-unit="${esc(unitName)}">${grpBtnText}</button>
               </div>
               ${items.map((rec) => {
                 const ft = floorText(rec);
-                const devEntry = photoCache[`rec:${rec.id}`];
+                const devEntry = ENABLE_PHOTO_FEATURE ? photoCache[`rec:${rec.id}`] : null;
                 const devThumbHtml = devEntry && devEntry.dataUrl
                   ? `<div class="photo-thumb photo-thumb-sm" data-view-photo="rec:${esc(rec.id)}"><img src="${devEntry.dataUrl}" alt="唯一性" /></div>`
                   : '';
@@ -1543,7 +1546,7 @@
                 const statusTag = isChecked
                   ? '<span class="tag tag-teal">✓ 已勾选</span>'
                   : '<span class="tag tag-warn">待现场勾选</span>';
-                const photoTag = devEntry ? '<span class="tag tag-teal">✓ 唯一性照</span>' : '<span class="tag tag-warn">缺唯一性照</span>';
+                const photoTag = ENABLE_PHOTO_FEATURE ? (devEntry ? '<span class="tag tag-teal">✓ 唯一性照</span>' : '<span class="tag tag-warn">缺唯一性照</span>') : '';
                 const seqBadge = rec.taskSeq ? `<span class="tag tag-blue">#${esc(rec.taskSeq)}</span> ` : '';
                 const tags = statusTag + photoTag + (isChecked ? makeTags(rec).map((x) => `<span class="tag ${x.c}">${esc(x.t)}</span>`).join('') : '');
                 const subParts = [rec.declareSeCode, rec.model, rec.paramView, rec.note].filter(Boolean);
@@ -1581,7 +1584,7 @@
             mgrTargetFlowNo = btn.getAttribute('data-grp-flow') || '';
             mgrTargetUnit = btn.getAttribute('data-grp-unit') || '';
             const label = mgrTargetFlowNo ? `流转单 ${mgrTargetFlowNo}` : mgrTargetUnit;
-            $('#mgrModalTitle').textContent = `${label} · 安全员与合照`;
+            $('#mgrModalTitle').textContent = ENABLE_PHOTO_FEATURE ? `${label} · 安全员与合照` : `${label} · 安全员`;
             const meta = getSharedMeta(mgrTargetFlowNo, mgrTargetUnit);
             $('#inpMgrModal').value = meta.safetyManager || '';
             const pKey = getSharedPhotoKey(mgrTargetFlowNo, mgrTargetUnit);
@@ -2173,7 +2176,7 @@
         saveStore();
         renderMain();
         $('#mgrModal').classList.add('hidden');
-        toast('已更新安全员与合照');
+        toast(ENABLE_PHOTO_FEATURE ? '已更新安全员与合照' : '已更新安全员');
       });
 
       // 导入待检任务包（来自电脑端待办页预同步导出）
@@ -2361,7 +2364,7 @@
           const base = Object.assign({}, (store.flowMeta && store.flowMeta[fn]) || {});
           flowMetaTextOnly[fn] = Object.assign({}, base);
           const meta = Object.assign({}, base);
-          const ins = photoCache[`flow:${fn}`];
+          const ins = ENABLE_PHOTO_FEATURE ? photoCache[`flow:${fn}`] : null;
           if (ins && ins.dataUrl) {
             meta.inspectorPhoto = ins.dataUrl;
             insCount += 1;
@@ -2374,7 +2377,7 @@
           const base = Object.assign({}, (store.unitMeta && store.unitMeta[u]) || {});
           unitMetaTextOnly[u] = Object.assign({}, base);
           const meta = Object.assign({}, base);
-          const ins = photoCache[`unit:${u}`];
+          const ins = ENABLE_PHOTO_FEATURE ? photoCache[`unit:${u}`] : null;
           if (ins && ins.dataUrl) {
             meta.inspectorPhoto = ins.dataUrl;
             insCount += 1;
@@ -2384,7 +2387,7 @@
 
         const recordsWithPhotos = checkedRecords.map((r) => {
           const copy = Object.assign({}, r);
-          const dev = photoCache[`rec:${r.id}`];
+          const dev = ENABLE_PHOTO_FEATURE ? photoCache[`rec:${r.id}`] : null;
           if (dev && dev.dataUrl) {
             copy.devicePhoto = dev.dataUrl;
             devCount += 1;
@@ -2420,7 +2423,8 @@
 
         const totalBytes = new Blob([lastFullExportPayload]).size;
         const skipTxt = uncheckedCount > 0 ? `（跳过 ${uncheckedCount} 台未核对）` : '';
-        $('#exportSummary').textContent = `已打包 ${checkedRecords.length} 台已核对记录${skipTxt} · 检验员照 ${insCount} 张 + 设备照 ${devCount} 张 · 共 ${formatBytes(totalBytes)}`;
+        const photoPart = ENABLE_PHOTO_FEATURE ? ` · 检验员照 ${insCount} 张 + 设备照 ${devCount} 张` : '';
+        $('#exportSummary').textContent = `已打包 ${checkedRecords.length} 台已核对记录${skipTxt}${photoPart} · 共 ${formatBytes(totalBytes)}`;
         $('#exportTextarea').value = lastTextOnlyPayload;
         $('#exportModal').classList.remove('hidden');
         toast(`已导出 ${checkedRecords.length} 台已核对记录${skipTxt}`);
@@ -2463,6 +2467,14 @@
       async function boot() {
         loadStore();
         photoCache = await PhotoDB.getAll();
+        if (!ENABLE_PHOTO_FEATURE) {
+          ['#editorInsPhotoField', '#editorDevPhotoCard', '#modalInsPhotoRow'].forEach((s) => {
+            const el = $(s);
+            if (el) el.classList.add('hidden');
+          });
+          const dlBtn = $('#btnDownloadAgain');
+          if (dlBtn) dlBtn.textContent = '下载回传 JSON';
+        }
         renderMain();
       }
       boot();

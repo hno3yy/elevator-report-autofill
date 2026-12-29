@@ -3,6 +3,7 @@
   if (window !== window.top) return;
 
   const Rules = window.TaianElevatorRules;
+  const ENABLE_PHOTO_FEATURE = false; // 暂缓启用照片上传（保留代码，后续改 true 即可恢复）
   const BAR_ID = 'taian-mytask-presync-bar';
   const STORAGE_KEYS = {
     COMPANY_PROFILES: 'companyProfiles',
@@ -481,7 +482,7 @@
     }
 
     const uploadAppendix = Boolean(barEl.querySelector('#ta-mt-opt-app').checked);
-    const uploadPhotos = Boolean(barEl.querySelector('#ta-mt-opt-photo').checked);
+    const uploadPhotos = ENABLE_PHOTO_FEATURE && Boolean(barEl.querySelector('#ta-mt-opt-photo').checked);
     const autoSave = Boolean(barEl.querySelector('#ta-mt-opt-save').checked);
     const allowCreateBlank = Boolean(barEl.querySelector('#ta-mt-opt-create').checked);
     const inspectionDate = barEl.querySelector('#ta-mt-inspect-date').value || todayIso();
@@ -674,7 +675,7 @@
           <label style="display:flex;align-items:center;gap:4px;font-size:10px;color:#cbd5e1;cursor:pointer;"><input type="checkbox" id="ta-mt-opt-reuse-flow">同单其余未录梯复用本单首台配置(不含设备照/手填层)</label>
           <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#cbd5e1;">
             <label style="display:flex;align-items:center;gap:3px;cursor:pointer;"><input type="checkbox" id="ta-mt-opt-app" checked>上传附表</label>
-            <label style="display:flex;align-items:center;gap:3px;cursor:pointer;"><input type="checkbox" id="ta-mt-opt-photo" checked>上传照片</label>
+            <label style="display:${ENABLE_PHOTO_FEATURE ? 'flex' : 'none'};align-items:center;gap:3px;cursor:pointer;"><input type="checkbox" id="ta-mt-opt-photo">上传照片</label>
             <label style="display:flex;align-items:center;gap:3px;cursor:pointer;"><input type="checkbox" id="ta-mt-opt-save" checked>自动保存</label>
           </div>
           <div style="display:flex;gap:6px;">
