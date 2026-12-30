@@ -3,6 +3,7 @@
   if (window !== window.top) return;
 
   const Rules = window.TaianElevatorRules;
+  const Sync = window.TaianSyncClient;
   const ENABLE_PHOTO_FEATURE = false; // 暂缓启用照片上传（保留代码，后续改 true 即可恢复）
   const BAR_ID = 'taian-mytask-presync-bar';
   const STORAGE_KEYS = {
@@ -23,6 +24,7 @@
   let loadedTemplates = [];
   let templateLoadKey = '';
   let templateLoading = false;
+  let lastGeneratedCode = '';
 
   function todayIso() {
     const d = new Date();
@@ -639,10 +641,21 @@
       <div id="ta-mt-body" style="display:flex;flex-direction:column;gap:7px;">
         <div id="ta-mt-count" style="color:#cbd5e1;font-size:11px;">检测任务列表中...</div>
         <div style="display:flex;gap:6px;">
-          <button type="button" id="ta-mt-export-sel" style="flex:1.2;border:0;border-radius:7px;padding:6px 8px;background:#0d9488;color:#fff;font-weight:700;font-size:11px;cursor:pointer;">导出勾选任务</button>
-          <button type="button" id="ta-mt-export-all" style="flex:1;border:1px solid #475569;border-radius:7px;padding:6px 8px;background:#1e293b;color:#fff;font-weight:600;font-size:11px;cursor:pointer;">导出本页全部</button>
+          <button type="button" id="ta-mt-cloud-sel" style="flex:1.25;border:0;border-radius:7px;padding:6px 8px;background:#0d9488;color:#fff;font-weight:700;font-size:11px;cursor:pointer;">☁ 云端发手机(勾选)</button>
+          <button type="button" id="ta-mt-cloud-all" style="flex:0.85;border:1px solid #0d9488;border-radius:7px;padding:6px 8px;background:#134e4a;color:#99f6e4;font-weight:600;font-size:11px;cursor:pointer;">发本页</button>
         </div>
-        <div id="ta-mt-msg" style="color:#93c5fd;font-size:11px;display:none;"></div>
+        <div style="display:flex;gap:6px;">
+          <button type="button" id="ta-mt-copy-txt" style="flex:1;border:1px solid #475569;border-radius:6px;padding:5px 6px;background:#1e293b;color:#e2e8f0;font-weight:600;font-size:10px;cursor:pointer;">📋 复制文本(内网)</button>
+          <button type="button" id="ta-mt-export-json" style="flex:1;border:1px solid #475569;border-radius:6px;padding:5px 6px;background:#1e293b;color:#cbd5e1;font-weight:600;font-size:10px;cursor:pointer;">⬇ 下载JSON</button>
+        </div>
+        <div id="ta-mt-code-box" style="display:none;background:#042f2e;border:1px solid #14b8a6;border-radius:8px;padding:6px 8px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <span id="ta-mt-code-val" style="font:700 18px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;color:#5eead4;letter-spacing:1px;">------</span>
+            <button type="button" id="ta-mt-copy-code" style="border:1px solid #14b8a6;background:#0f766e;color:#fff;border-radius:5px;padding:3px 7px;font-size:10px;font-weight:600;cursor:pointer;">复制码</button>
+          </div>
+          <div id="ta-mt-code-meta" style="font-size:10px;color:#99f6e4;margin-top:2px;">手机端输入此 6 位码拉取（24h有效）</div>
+        </div>
+        <div id="ta-mt-msg" style="color:#93c5fd;font-size:11px;display:none;word-break:break-all;"></div>
 
         <div style="border-top:1px solid #334155;padding-top:7px;display:flex;flex-direction:column;gap:6px;">
           <div style="display:flex;align-items:center;justify-content:space-between;">
@@ -650,9 +663,21 @@
             <span id="ta-mt-pack-badge" style="font-size:10px;color:#94a3b8;">未导回传包</span>
           </div>
           <input type="file" accept=".json,application/json" id="ta-mt-file" style="display:none;">
-          <div style="display:flex;gap:6px;">
-            <button type="button" id="ta-mt-import" style="flex:1.4;border:0;border-radius:6px;padding:5px 8px;background:#2563eb;color:#fff;font-weight:600;font-size:11px;cursor:pointer;">导入回传包 JSON</button>
-            <button type="button" id="ta-mt-clear" style="flex:0.6;border:1px solid #475569;border-radius:6px;padding:5px 8px;background:#1e293b;color:#fca5a5;font-size:11px;cursor:pointer;">清空</button>
+          <div style="display:flex;gap:5px;">
+            <input type="text" inputmode="numeric" maxlength="8" id="ta-mt-pull-code" placeholder="输入手机 6 位回传码" style="flex:1;min-width:0;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;padding:5px 7px;font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">
+            <button type="button" id="ta-mt-pull-btn" style="border:0;border-radius:6px;padding:5px 9px;background:#0284c7;color:#fff;font-weight:700;font-size:11px;cursor:pointer;white-space:nowrap;">☁ 拉取</button>
+          </div>
+          <div style="display:flex;gap:5px;">
+            <button type="button" id="ta-mt-paste-toggle" style="flex:1.1;border:0;border-radius:6px;padding:5px 6px;background:#2563eb;color:#fff;font-weight:600;font-size:10px;cursor:pointer;">📋 粘贴导入</button>
+            <button type="button" id="ta-mt-import" style="flex:1;border:1px solid #475569;border-radius:6px;padding:5px 6px;background:#1e293b;color:#e2e8f0;font-weight:600;font-size:10px;cursor:pointer;">📁 选文件</button>
+            <button type="button" id="ta-mt-clear" style="flex:0.55;border:1px solid #475569;border-radius:6px;padding:5px 6px;background:#1e293b;color:#fca5a5;font-size:10px;cursor:pointer;">清空</button>
+          </div>
+          <div id="ta-mt-paste-box" style="display:none;flex-direction:column;gap:4px;">
+            <textarea id="ta-mt-paste-ta" rows="3" placeholder="在此粘贴 TAIAN_GZ1:... 或 JSON 回传文本" style="width:100%;box-sizing:border-box;border-radius:6px;border:1px solid #475569;background:#020617;color:#e2e8f0;padding:5px;font-size:10px;resize:vertical;"></textarea>
+            <div style="display:flex;gap:5px;">
+              <button type="button" id="ta-mt-paste-apply" style="flex:1;border:0;border-radius:5px;padding:4px 6px;background:#2563eb;color:#fff;font-weight:600;font-size:10px;cursor:pointer;">解析导入</button>
+              <button type="button" id="ta-mt-paste-cancel" style="border:1px solid #475569;border-radius:5px;padding:4px 8px;background:#1e293b;color:#cbd5e1;font-size:10px;cursor:pointer;">收起</button>
+            </div>
           </div>
           <select id="ta-mt-target" style="width:100%;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;padding:4px 6px;font-size:11px;"></select>
           <div style="display:flex;gap:4px;align-items:center;">
@@ -685,6 +710,14 @@
           <div id="ta-mt-batch-prog" style="display:none;font-size:11px;color:#fde68a;font-weight:600;"></div>
           <div id="ta-mt-batch-log" style="display:none;max-height:110px;overflow-y:auto;background:#020617;border:1px solid #334155;border-radius:6px;padding:4px 6px;"></div>
         </div>
+
+        <details style="border-top:1px solid #334155;padding-top:5px;font-size:10px;color:#94a3b8;">
+          <summary style="cursor:pointer;user-select:none;">⚙ 云中转地址（默认已配置）</summary>
+          <div style="display:flex;gap:4px;margin-top:5px;">
+            <input type="text" id="ta-mt-sync-url" placeholder="https://sync.yyzhao.cn" style="flex:1;min-width:0;border-radius:5px;border:1px solid #475569;background:#020617;color:#e2e8f0;padding:3px 5px;font-size:10px;">
+            <button type="button" id="ta-mt-sync-url-save" style="border:1px solid #475569;border-radius:5px;background:#1e293b;color:#cbd5e1;padding:3px 7px;font-size:10px;cursor:pointer;">保存</button>
+          </div>
+        </details>
       </div>
     `;
     document.body.appendChild(barEl);
@@ -703,28 +736,195 @@
       barEl.style.width = collapsed ? 'auto' : '296px';
     });
 
-    barEl.querySelector('#ta-mt-export-sel').addEventListener('click', async () => {
+    const showCodeBox = (code, count) => {
+      lastGeneratedCode = String(code || '');
+      const box = barEl.querySelector('#ta-mt-code-box');
+      const val = barEl.querySelector('#ta-mt-code-val');
+      const meta = barEl.querySelector('#ta-mt-code-meta');
+      if (val) val.textContent = Sync ? Sync.formatCodeDisplay(lastGeneratedCode) : lastGeneratedCode;
+      if (meta) meta.textContent = `共 ${count} 台 · 手机输入此 6 位码拉取（24h有效）`;
+      if (box) box.style.display = 'block';
+    };
+
+    const getExportRows = async (preferSelected, allowFallbackAll) => {
       const res = await queryTasks();
-      if (!res || !res.selectedRows || !res.selectedRows.length) {
-        showMsg('请先在表格左侧勾选任务，或点“导出本页全部”', true);
-        return;
+      if (!res) {
+        showMsg('未读取到任务列表', true);
+        return null;
       }
-      const pkg = buildPresyncPackage(res.selectedRows);
-      downloadJson(pkg.payload, pkg.filename);
-      const flows = Object.keys(pkg.payload.flowMeta).length;
-      showMsg(`已导出 ${pkg.payload.count} 台（${flows} 张流转单），发到手机导入即可`);
+      if (preferSelected && res.selectedRows && res.selectedRows.length > 0) {
+        return { rows: res.selectedRows, scopeLabel: '勾选' };
+      }
+      if (preferSelected && !allowFallbackAll) {
+        showMsg('请先在表格左侧勾选任务，或点“发本页”', true);
+        return null;
+      }
+      if (res.allRows && res.allRows.length > 0) {
+        return { rows: res.allRows, scopeLabel: '本页全部' };
+      }
+      showMsg('当前页未读取到任务行', true);
+      return null;
+    };
+
+    const applyImportedObject = async (rawOrObj, sourceDesc) => {
+      const payload = Rules.parseImportedPayload(
+        typeof rawOrObj === 'string' ? rawOrObj : JSON.stringify(rawOrObj)
+      );
+      importedRecords = payload.records;
+      Object.keys(payload.flowMeta || {}).forEach((k) => {
+        flowProfiles[k] = Object.assign({}, flowProfiles[k] || {}, payload.flowMeta[k]);
+      });
+      Object.keys(payload.unitMeta || {}).forEach((k) => {
+        companyProfiles[k] = Object.assign({}, companyProfiles[k] || {}, payload.unitMeta[k]);
+      });
+      await storageSet({
+        [STORAGE_KEYS.IMPORTED_RECORDS]: importedRecords,
+        [STORAGE_KEYS.FLOW_PROFILES]: flowProfiles,
+        [STORAGE_KEYS.COMPANY_PROFILES]: companyProfiles
+      });
+      showMsg(`已导入 ${importedRecords.length} 台回传记录（${sourceDesc}），可选择流转单批量填充`);
+      refreshBatchUi();
+    };
+
+    const syncUrlInp = barEl.querySelector('#ta-mt-sync-url');
+    if (syncUrlInp && Sync) {
+      Sync.getSyncUrl().then((u) => { syncUrlInp.value = u; });
+    }
+    barEl.querySelector('#ta-mt-sync-url-save').addEventListener('click', async () => {
+      if (!Sync) return;
+      const saved = await Sync.setSyncUrl(syncUrlInp.value);
+      syncUrlInp.value = saved;
+      showMsg(`已保存云中转地址：${saved}`);
     });
 
-    barEl.querySelector('#ta-mt-export-all').addEventListener('click', async () => {
-      const res = await queryTasks();
-      if (!res || !res.allRows || !res.allRows.length) {
-        showMsg('当前页未读取到任务行', true);
-        return;
+    barEl.querySelector('#ta-mt-cloud-sel').addEventListener('click', async () => {
+      if (!Sync) { showMsg('同步模块未加载', true); return; }
+      const picked = await getExportRows(true, false);
+      if (!picked) return;
+      const pkg = buildPresyncPackage(picked.rows);
+      const btn = barEl.querySelector('#ta-mt-cloud-sel');
+      btn.disabled = true;
+      btn.textContent = '上传中...';
+      try {
+        const res = await Sync.pushToCloud('presync', pkg.payload);
+        showCodeBox(res.code, res.count);
+        const flows = Object.keys(pkg.payload.flowMeta).length;
+        showMsg(`已生成取件码 ${Sync.formatCodeDisplay(res.code)}（${res.count} 台 / ${flows} 张流转单）`);
+      } catch (err) {
+        showMsg(`云端发送失败：${err.message || err}`, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '☁ 云端发手机(勾选)';
       }
-      const pkg = buildPresyncPackage(res.allRows);
+    });
+
+    barEl.querySelector('#ta-mt-cloud-all').addEventListener('click', async () => {
+      if (!Sync) { showMsg('同步模块未加载', true); return; }
+      const picked = await getExportRows(false, true);
+      if (!picked) return;
+      const pkg = buildPresyncPackage(picked.rows);
+      const btn = barEl.querySelector('#ta-mt-cloud-all');
+      btn.disabled = true;
+      btn.textContent = '上传中';
+      try {
+        const res = await Sync.pushToCloud('presync', pkg.payload);
+        showCodeBox(res.code, res.count);
+        const flows = Object.keys(pkg.payload.flowMeta).length;
+        showMsg(`已生成本页取件码 ${Sync.formatCodeDisplay(res.code)}（${res.count} 台 / ${flows} 张流转单）`);
+      } catch (err) {
+        showMsg(`云端发送失败：${err.message || err}`, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '发本页';
+      }
+    });
+
+    barEl.querySelector('#ta-mt-copy-code').addEventListener('click', async () => {
+      if (!lastGeneratedCode || !Sync) return;
+      try {
+        await Sync.copyText(lastGeneratedCode);
+        showMsg(`已复制取件码：${lastGeneratedCode}`);
+      } catch (err) {
+        showMsg(err.message || '复制失败', true);
+      }
+    });
+
+    barEl.querySelector('#ta-mt-copy-txt').addEventListener('click', async () => {
+      if (!Sync) { showMsg('同步模块未加载', true); return; }
+      const picked = await getExportRows(true, true);
+      if (!picked) return;
+      const pkg = buildPresyncPackage(picked.rows);
+      try {
+        const encoded = await Sync.encodeCompactText(pkg.payload, `待检任务${pkg.payload.count}台`);
+        await Sync.copyText(encoded.text);
+        const rawKb = (encoded.rawBytes / 1024).toFixed(1);
+        const encKb = (encoded.encodedBytes / 1024).toFixed(1);
+        showMsg(`已复制${picked.scopeLabel} ${pkg.payload.count} 台压缩文本（${rawKb}KB → ${encKb}KB），可直接粘到微信发给手机`);
+      } catch (err) {
+        showMsg(`复制失败：${err.message || err}`, true);
+      }
+    });
+
+    barEl.querySelector('#ta-mt-export-json').addEventListener('click', async () => {
+      const picked = await getExportRows(true, true);
+      if (!picked) return;
+      const pkg = buildPresyncPackage(picked.rows);
       downloadJson(pkg.payload, pkg.filename);
       const flows = Object.keys(pkg.payload.flowMeta).length;
-      showMsg(`已导出本页 ${pkg.payload.count} 台（${flows} 张流转单）`);
+      showMsg(`已下载${picked.scopeLabel} ${pkg.payload.count} 台（${flows} 张流转单）`);
+    });
+
+    const doPullCode = async () => {
+      if (!Sync) { showMsg('同步模块未加载', true); return; }
+      const codeInp = barEl.querySelector('#ta-mt-pull-code');
+      const code = Sync.normalizeCode(codeInp.value);
+      if (!/^\d{4,8}$/.test(code)) {
+        showMsg('请输入手机生成的 6 位数字回传码', true);
+        return;
+      }
+      const btn = barEl.querySelector('#ta-mt-pull-btn');
+      btn.disabled = true;
+      btn.textContent = '拉取中';
+      try {
+        const res = await Sync.pullFromCloud(code);
+        if (res.kind === 'presync') {
+          showMsg('这是发给手机的待检任务码，请输入手机生成的回传码', true);
+          return;
+        }
+        await applyImportedObject(res.payload, `云端码 ${Sync.formatCodeDisplay(res.code)}`);
+        codeInp.value = '';
+      } catch (err) {
+        showMsg(`拉取失败：${err.message || err}`, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '☁ 拉取';
+      }
+    };
+    barEl.querySelector('#ta-mt-pull-btn').addEventListener('click', doPullCode);
+    barEl.querySelector('#ta-mt-pull-code').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') doPullCode();
+    });
+
+    const pasteBox = barEl.querySelector('#ta-mt-paste-box');
+    const pasteTa = barEl.querySelector('#ta-mt-paste-ta');
+    barEl.querySelector('#ta-mt-paste-toggle').addEventListener('click', () => {
+      const showing = pasteBox.style.display === 'flex';
+      pasteBox.style.display = showing ? 'none' : 'flex';
+      if (!showing) pasteTa.focus();
+    });
+    barEl.querySelector('#ta-mt-paste-cancel').addEventListener('click', () => {
+      pasteBox.style.display = 'none';
+    });
+    barEl.querySelector('#ta-mt-paste-apply').addEventListener('click', async () => {
+      if (!Sync) { showMsg('同步模块未加载', true); return; }
+      try {
+        const obj = await Sync.decodeTransferText(pasteTa.value);
+        await applyImportedObject(obj, '粘贴文本');
+        pasteTa.value = '';
+        pasteBox.style.display = 'none';
+      } catch (err) {
+        showMsg(`解析失败：${err.message || err}`, true);
+      }
     });
 
     const fileInput = barEl.querySelector('#ta-mt-file');
@@ -738,21 +938,7 @@
       const reader = new FileReader();
       reader.onload = async () => {
         try {
-          const payload = Rules.parseImportedPayload(reader.result);
-          importedRecords = payload.records;
-          Object.keys(payload.flowMeta || {}).forEach((k) => {
-            flowProfiles[k] = Object.assign({}, flowProfiles[k] || {}, payload.flowMeta[k]);
-          });
-          Object.keys(payload.unitMeta || {}).forEach((k) => {
-            companyProfiles[k] = Object.assign({}, companyProfiles[k] || {}, payload.unitMeta[k]);
-          });
-          await storageSet({
-            [STORAGE_KEYS.IMPORTED_RECORDS]: importedRecords,
-            [STORAGE_KEYS.FLOW_PROFILES]: flowProfiles,
-            [STORAGE_KEYS.COMPANY_PROFILES]: companyProfiles
-          });
-          showMsg(`已导入 ${importedRecords.length} 台回传记录，可选择流转单批量填充`);
-          refreshBatchUi();
+          await applyImportedObject(reader.result, 'JSON文件');
         } catch (err) {
           showMsg(`导入失败：${err.message || err}`, true);
         }

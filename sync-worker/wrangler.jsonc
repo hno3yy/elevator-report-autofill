@@ -1,0 +1,23 @@
+{
+  "name": "taian-elevator-sync",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-30",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "routes": [
+    {
+      "pattern": "sync.yyzhao.cn",
+      "custom_domain": true
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "SYNC_KV",
+      "id": "ef0a8ce1c359471bbe8d60c1d3275f83"
+    }
+  ]
+}

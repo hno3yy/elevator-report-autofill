@@ -6,3 +6,5 @@
 *.mp4
 .DS_Store
 Thumbs.db
+node_modules/
+.wrangler/

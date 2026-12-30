@@ -1256,7 +1256,7 @@
     <div class="ta-panel">
       <div class="ta-header">
         <div>
-          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.6.3</span></div>
+          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.7.0</span></div>
           <div class="ta-subtitle" id="ta-hdr-device">读取设备信息中...</div>
         </div>
         <button type="button" class="ta-icon-btn" id="ta-collapse-btn">收起</button>
@@ -1299,22 +1299,34 @@
           <div class="ta-company-box" id="ta-company-list"></div>
         </div>
 
-        <!-- JSON 导入匹配 -->
+        <!-- JSON / 云端 / 文本导入匹配 -->
         <div class="ta-card">
           <div class="ta-card-title">
-            <span>现场清单 JSON 导入</span>
+            <span>现场清单导入（云端/文本/文件）</span>
             <span id="ta-match-badge" class="ta-badge ta-badge-gray">未导入</span>
           </div>
           <input type="file" accept=".json,application/json" class="ta-file-input" id="ta-file-json">
+          <div class="ta-row" style="margin-bottom:6px;">
+            <input type="text" inputmode="numeric" maxlength="8" class="ta-input" id="ta-inp-pull-code" placeholder="输入手机 6 位回传码" style="flex:1;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">
+            <button type="button" class="ta-btn ta-btn-primary" id="ta-btn-pull-code" style="flex:0 0 auto;padding:0 12px;">☁ 拉取</button>
+          </div>
           <div class="ta-row">
-            <button type="button" class="ta-btn ta-btn-primary" id="ta-btn-import-json">导入 JSON</button>
-            <button type="button" class="ta-btn" id="ta-btn-rematch">重新匹配</button>
+            <button type="button" class="ta-btn" id="ta-btn-paste-toggle">粘贴文本</button>
+            <button type="button" class="ta-btn" id="ta-btn-import-json">选文件</button>
+            <button type="button" class="ta-btn" id="ta-btn-rematch">重匹配</button>
             <button type="button" class="ta-btn ta-btn-danger" id="ta-btn-clear-json">清空</button>
+          </div>
+          <div id="ta-paste-box" style="display:none;margin-top:6px;">
+            <textarea class="ta-textarea" id="ta-paste-ta" rows="3" placeholder="在此粘贴 TAIAN_GZ1:... 或 JSON 回传文本"></textarea>
+            <div class="ta-row" style="margin-top:4px;">
+              <button type="button" class="ta-btn ta-btn-primary" id="ta-btn-paste-apply">解析导入</button>
+              <button type="button" class="ta-btn" id="ta-btn-paste-cancel">收起</button>
+            </div>
           </div>
           <div class="ta-field" id="ta-record-select-wrap" style="display:none;">
             <select class="ta-select" id="ta-record-select"></select>
           </div>
-          <div class="ta-tip" id="ta-import-tip">支持手机端「电梯定检清单」导出的 v2 JSON，自动导入安全员、现场照片并按单位+梯号/编号匹配。</div>
+          <div class="ta-tip" id="ta-import-tip">支持云端 6 位回传码、微信粘贴压缩文本（TAIAN_GZ1）或 JSON 文件导入，自动按受理编号精准匹配。</div>
         </div>
 
         <!-- 现场照片上传（暂时隐藏，保留代码后续开启） -->
@@ -2072,6 +2084,91 @@
       root.querySelector('#ta-company-list').classList.toggle('show');
     });
 
+    const importReturnPayload = async (rawOrObj, sourceLabel) => {
+      const payload = Rules.parseImportedPayload(
+        typeof rawOrObj === 'string' ? rawOrObj : JSON.stringify(rawOrObj)
+      );
+      state.importedRecords = payload.records;
+      await storageSet({ [STORAGE_KEYS.IMPORTED_RECORDS]: payload.records });
+      const mergedFlow = await mergeImportedFlowMeta(payload.flowMeta);
+      const merged = await mergeImportedUnitMeta(payload.unitMeta);
+      applyPagePrediction();
+      await refreshParentTaskContext();
+      const autoComp = applyCompanyProfileIfEmpty(false);
+      syncInspectorPhotoFromCompany();
+      renderPhotoSection();
+      runAutoMatch(false);
+      const extra = [];
+      if (sourceLabel) extra.push(`来源：${sourceLabel}`);
+      if (mergedFlow > 0) extra.push(`已导入 ${mergedFlow} 张流转单共用信息`);
+      else if (merged > 0) extra.push(`已导入 ${merged} 家单位信息`);
+      if (autoComp.filled.length > 0) extra.push(`已自动填充 ${autoComp.filled.join('、')}`);
+      if (extra.length > 0) {
+        showStatus(`${root.querySelector('#ta-status').textContent}\n${extra.join('；')}`, 'success');
+      }
+    };
+
+    const doPullCode = async () => {
+      const Sync = window.TaianSyncClient;
+      if (!Sync) {
+        showStatus('同步模块未加载，请刷新页面重试', 'error');
+        return;
+      }
+      const inp = root.querySelector('#ta-inp-pull-code');
+      const code = Sync.normalizeCode(inp.value);
+      if (!/^\d{4,8}$/.test(code)) {
+        showStatus('请输入手机生成的 6 位数字回传码', 'warn');
+        return;
+      }
+      const btn = root.querySelector('#ta-btn-pull-code');
+      btn.disabled = true;
+      btn.textContent = '拉取中';
+      try {
+        const res = await Sync.pullFromCloud(code);
+        if (res.kind === 'presync') {
+          showStatus('这是发给手机的待检任务码，请输入手机生成的回传码', 'warn');
+          return;
+        }
+        await importReturnPayload(res.payload, `云端码 ${Sync.formatCodeDisplay(res.code)}`);
+        inp.value = '';
+      } catch (err) {
+        showStatus(`云端拉取失败：${err.message || err}`, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '☁ 拉取';
+      }
+    };
+    root.querySelector('#ta-btn-pull-code').addEventListener('click', doPullCode);
+    root.querySelector('#ta-inp-pull-code').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') doPullCode();
+    });
+
+    const pasteBox = root.querySelector('#ta-paste-box');
+    const pasteTa = root.querySelector('#ta-paste-ta');
+    root.querySelector('#ta-btn-paste-toggle').addEventListener('click', () => {
+      const show = pasteBox.style.display === 'none' || !pasteBox.style.display;
+      pasteBox.style.display = show ? 'block' : 'none';
+      if (show) pasteTa.focus();
+    });
+    root.querySelector('#ta-btn-paste-cancel').addEventListener('click', () => {
+      pasteBox.style.display = 'none';
+    });
+    root.querySelector('#ta-btn-paste-apply').addEventListener('click', async () => {
+      const Sync = window.TaianSyncClient;
+      if (!Sync) {
+        showStatus('同步模块未加载', 'error');
+        return;
+      }
+      try {
+        const obj = await Sync.decodeTransferText(pasteTa.value);
+        await importReturnPayload(obj, '粘贴文本');
+        pasteTa.value = '';
+        pasteBox.style.display = 'none';
+      } catch (err) {
+        showStatus(`文本解析失败：${err.message || err}`, 'error');
+      }
+    });
+
     const fileInput = root.querySelector('#ta-file-json');
     root.querySelector('#ta-btn-import-json').addEventListener('click', () => fileInput.click());
     fileInput.addEventListener('change', () => {
@@ -2080,24 +2177,7 @@
       const reader = new FileReader();
       reader.onload = async () => {
         try {
-          const payload = Rules.parseImportedPayload(reader.result);
-          state.importedRecords = payload.records;
-          await storageSet({ [STORAGE_KEYS.IMPORTED_RECORDS]: payload.records });
-          const mergedFlow = await mergeImportedFlowMeta(payload.flowMeta);
-          const merged = await mergeImportedUnitMeta(payload.unitMeta);
-          applyPagePrediction();
-          await refreshParentTaskContext();
-          const autoComp = applyCompanyProfileIfEmpty(false);
-          syncInspectorPhotoFromCompany();
-          renderPhotoSection();
-          runAutoMatch(false);
-          if (mergedFlow > 0 || merged > 0 || autoComp.filled.length > 0) {
-            const extra = [];
-            if (mergedFlow > 0) extra.push(`已导入 ${mergedFlow} 张流转单共用信息`);
-            else if (merged > 0) extra.push(`已导入 ${merged} 家单位信息`);
-            if (autoComp.filled.length > 0) extra.push(`已自动填充 ${autoComp.filled.join('、')}`);
-            showStatus(`${root.querySelector('#ta-status').textContent}\n${extra.join('；')}`, 'success');
-          }
+          await importReturnPayload(reader.result, 'JSON 文件');
         } catch (err) {
           showStatus(`JSON 解析失败：${err.message || err}`, 'error');
         } finally {

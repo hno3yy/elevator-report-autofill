@@ -737,7 +737,7 @@
       <div class="bottom-bar">
         <div class="bottom-inner">
           <button type="button" class="btn btn-primary" id="btnAddNew">+ 新增电梯</button>
-          <button type="button" class="btn btn-export" id="btnExportJson">导出填表 JSON</button>
+          <button type="button" class="btn btn-export" id="btnExportJson">回传 / 导出</button>
           <button type="button" class="btn btn-clear" id="btnClearAll">清空</button>
         </div>
       </div>
@@ -949,17 +949,64 @@
       </div>
     </div>
 
-    <!-- ==================== 弹窗：导出 JSON ==================== -->
-    <div id="exportModal" class="modal-mask hidden">
+    <!-- ==================== 弹窗：导入待检任务（三合一） ==================== -->
+    <div id="importTasksModal" class="modal-mask hidden">
       <div class="modal">
-        <h3>已生成填表 JSON（v2.5）</h3>
-        <div id="exportSummary" style="font-size:12px;color:#0f766e;font-weight:600;"></div>
-        <textarea id="exportTextarea" readonly></textarea>
-        <div class="modal-btns">
-          <button type="button" class="btn btn-primary" id="btnDownloadAgain" style="height:42px;font-size:13px;">下载含照片JSON</button>
-          <button type="button" class="btn btn-outline" id="btnCopyExport" style="height:42px;font-size:13px;">仅复制文本(不含图)</button>
+        <h3>导入待检任务</h3>
+        <div style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;">
+          <div style="font-size:12px;font-weight:700;color:#0f766e;">方式 1：云端 6 位取件码拉取（推荐）</div>
+          <div style="display:flex;gap:8px;">
+            <input type="text" inputmode="numeric" maxlength="8" id="inpImportCode" placeholder="输入电脑端 6 位码" style="flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:17px;letter-spacing:2px;text-align:center;font-weight:700;" />
+            <button type="button" class="btn btn-primary" id="btnPullTasksCloud" style="flex:0 0 auto;height:44px;padding:0 14px;font-size:14px;">☁ 拉取</button>
+          </div>
         </div>
-        <button type="button" class="btn btn-outline" id="btnCloseExport" style="height:40px;font-size:14px;">关闭</button>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:12px;font-weight:700;color:#334155;">方式 2：粘贴微信文本（内网同事用）</div>
+          <textarea id="inpImportText" style="height:82px;" placeholder="粘贴 TAIAN_GZ1:... 压缩文本或 JSON"></textarea>
+          <button type="button" class="btn btn-outline" id="btnParseImportText" style="height:40px;font-size:13px;">📋 解析粘贴内容导入</button>
+        </div>
+        <div class="modal-btns">
+          <button type="button" class="btn btn-outline" id="btnPickImportFile" style="height:42px;font-size:13px;">📁 选 JSON 文件</button>
+          <button type="button" class="btn btn-outline" id="btnCloseImportTasks" style="height:42px;font-size:13px;">取消</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 弹窗：回传 / 导出（三合一） ==================== -->
+    <div id="exportModal" class="modal-mask hidden">
+      <div class="modal" style="overflow-y:auto;">
+        <h3>回传到电脑</h3>
+        <div id="exportSummary" style="font-size:12px;color:#0f766e;font-weight:600;"></div>
+
+        <button type="button" class="btn btn-primary" id="btnPushReturnCloud" style="height:46px;font-size:15px;">☁ 生成 6 位回传码（推荐）</button>
+        <div id="exportCodeBox" class="hidden" style="background:#f0fdfa;border:1.5px solid #0d9488;border-radius:12px;padding:12px;text-align:center;">
+          <div style="font-size:12px;color:#0f766e;font-weight:700;">在电脑插件输入此 6 位回传码</div>
+          <div id="exportCodeVal" style="font:800 32px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;color:#0f766e;letter-spacing:3px;margin:4px 0;">------</div>
+          <div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-top:4px;">
+            <button type="button" class="photo-btn primary" id="btnCopyReturnCode" style="height:34px;">复制 6 位码</button>
+            <span style="font-size:11px;color:#475569;">24 小时内有效</span>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-outline" id="btnCopyCompactExport" style="height:44px;font-size:14px;">📋 复制压缩文本（发微信 / 内网）</button>
+        <div class="modal-btns">
+          <button type="button" class="btn btn-outline" id="btnDownloadAgain" style="height:40px;font-size:13px;">⬇ 下载 JSON 文件</button>
+          <button type="button" class="btn btn-outline" id="btnCloseExport" style="height:40px;font-size:13px;">关闭</button>
+        </div>
+
+        <details style="font-size:12px;color:#64748b;">
+          <summary style="cursor:pointer;user-select:none;">查看纯文本 JSON / 手动复制</summary>
+          <textarea id="exportTextarea" readonly style="margin-top:6px;height:140px;"></textarea>
+          <button type="button" class="btn btn-outline" id="btnCopyExport" style="height:36px;font-size:12px;margin-top:6px;width:100%;">复制原始 JSON 文本</button>
+        </details>
+
+        <details style="font-size:11px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:6px;">
+          <summary style="cursor:pointer;user-select:none;">⚙ 云中转地址（默认已配置）</summary>
+          <div style="display:flex;gap:6px;margin-top:6px;">
+            <input type="text" id="inpSyncServerUrl" placeholder="https://sync.yyzhao.cn" style="flex:1;min-width:0;height:34px;font-size:12px;" />
+            <button type="button" class="photo-btn primary" id="btnSaveSyncServerUrl" style="height:34px;">保存</button>
+          </div>
+        </details>
       </div>
     </div>
 
@@ -988,7 +1035,179 @@
 
       const STORAGE_KEY = 'taian_autofill_mobile_v2';
       const DRAFT_KEY = 'taian_autofill_mobile_draft_v2';
+      const SYNC_URL_KEY = 'taian_autofill_sync_url_v1';
+      const DEFAULT_SYNC_URL = 'https://sync.yyzhao.cn';
       const ENABLE_PHOTO_FEATURE = false; // 暂缓启用照片功能（保留代码，后续改 true 即可恢复）
+
+      function sanitizeSyncUrl(raw) {
+        const s = String(raw || '').trim().replace(/\/+$/, '');
+        if (!s || !/^https?:\/\//i.test(s)) return DEFAULT_SYNC_URL;
+        return s;
+      }
+
+      function getSyncUrl() {
+        try {
+          return sanitizeSyncUrl(localStorage.getItem(SYNC_URL_KEY) || DEFAULT_SYNC_URL);
+        } catch {
+          return DEFAULT_SYNC_URL;
+        }
+      }
+
+      function saveSyncUrl(url) {
+        const clean = sanitizeSyncUrl(url);
+        try { localStorage.setItem(SYNC_URL_KEY, clean); } catch {}
+        return clean;
+      }
+
+      function normalizeSyncCode(raw) {
+        return String(raw || '').replace(/\D+/g, '');
+      }
+
+      function formatSyncCode(code) {
+        const clean = normalizeSyncCode(code);
+        return clean.length === 6 ? `${clean.slice(0, 3)} ${clean.slice(3)}` : clean;
+      }
+
+      function uint8ToBase64(bytes) {
+        const CHUNK = 8192;
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += CHUNK) {
+          const slice = bytes.subarray(i, Math.min(i + CHUNK, bytes.length));
+          binary += String.fromCharCode.apply(null, slice);
+        }
+        return btoa(binary);
+      }
+
+      function base64ToUint8(b64) {
+        const clean = String(b64 || '').replace(/\s+/g, '');
+        const binary = atob(clean);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return bytes;
+      }
+
+      async function encodeCompactText(obj, headerLabel) {
+        const jsonStr = JSON.stringify(obj);
+        const rawBytes = new TextEncoder().encode(jsonStr);
+        const label = String(headerLabel || '电梯定检数据').trim();
+        if (typeof CompressionStream === 'function' && typeof Response === 'function') {
+          try {
+            const cs = new CompressionStream('gzip');
+            const writer = cs.writable.getWriter();
+            writer.write(rawBytes);
+            writer.close();
+            const gz = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+            const text = `【${label}】复制整段粘贴导入\nTAIAN_GZ1:${uint8ToBase64(gz)}`;
+            return {
+              text,
+              compressed: true,
+              rawBytes: rawBytes.byteLength,
+              encodedBytes: new TextEncoder().encode(text).byteLength
+            };
+          } catch {}
+        }
+        return { text: jsonStr, compressed: false, rawBytes: rawBytes.byteLength, encodedBytes: rawBytes.byteLength };
+      }
+
+      async function decodeTransferText(rawText) {
+        const trimmed = String(rawText || '').trim();
+        if (!trimmed) throw new Error('粘贴内容为空');
+        const gzMatch = trimmed.match(/TAIAN_GZ1:([A-Za-z0-9+/=\r\n\s]+)/);
+        if (gzMatch) {
+          if (typeof DecompressionStream !== 'function' || typeof Response !== 'function') {
+            throw new Error('当前浏览器不支持 gzip 解压，请改用 JSON 文件导入');
+          }
+          try {
+            const compressed = base64ToUint8(gzMatch[1]);
+            const ds = new DecompressionStream('gzip');
+            const writer = ds.writable.getWriter();
+            writer.write(compressed);
+            writer.close();
+            const plainBytes = new Uint8Array(await new Response(ds.readable).arrayBuffer());
+            return JSON.parse(new TextDecoder().decode(plainBytes));
+          } catch (err) {
+            throw new Error(`压缩文本解压失败（可能复制不完整）：${err && err.message ? err.message : err}`);
+          }
+        }
+        try {
+          return JSON.parse(trimmed);
+        } catch {
+          const objStart = trimmed.indexOf('{');
+          const objEnd = trimmed.lastIndexOf('}');
+          const arrStart = trimmed.indexOf('[');
+          const arrEnd = trimmed.lastIndexOf(']');
+          let candidate = trimmed;
+          if (objStart >= 0 && objEnd > objStart && (arrStart < 0 || objStart < arrStart)) {
+            candidate = trimmed.slice(objStart, objEnd + 1);
+          } else if (arrStart >= 0 && arrEnd > arrStart) {
+            candidate = trimmed.slice(arrStart, arrEnd + 1);
+          }
+          return JSON.parse(candidate);
+        }
+      }
+
+      async function copyTextReliable(text) {
+        const content = String(text ?? '');
+        try {
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(content);
+            return;
+          }
+        } catch {}
+        const ta = document.createElement('textarea');
+        ta.value = content;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        if (!ok) throw new Error('复制失败，请手动展开复制');
+      }
+
+      async function fetchSyncWithTimeout(url, options, timeoutMs = 15000) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          return await fetch(url, Object.assign({}, options, { signal: controller.signal }));
+        } catch (err) {
+          if (err && err.name === 'AbortError') {
+            throw new Error('云端请求超时，请改用「复制压缩文本」或「下载 JSON」');
+          }
+          throw new Error('无法连接云端中转，请检查网络或改用「复制压缩文本」');
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      async function pushSyncCloud(kind, payload) {
+        const baseUrl = getSyncUrl();
+        const res = await fetchSyncWithTimeout(`${baseUrl}/api/sync`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ kind, payload })
+        });
+        let data = null;
+        try { data = await res.json(); } catch {}
+        if (!res.ok || !data || !data.ok) {
+          throw new Error((data && data.error) || `上传失败（HTTP ${res.status}）`);
+        }
+        return data;
+      }
+
+      async function pullSyncCloud(code) {
+        const cleanCode = normalizeSyncCode(code);
+        if (!/^\d{4,8}$/.test(cleanCode)) throw new Error('请输入 6 位数字取件码');
+        const baseUrl = getSyncUrl();
+        const res = await fetchSyncWithTimeout(`${baseUrl}/api/sync/${cleanCode}`, { method: 'GET' });
+        let data = null;
+        try { data = await res.json(); } catch {}
+        if (!res.ok || !data || !data.ok) {
+          throw new Error((data && data.error) || `拉取失败（HTTP ${res.status}）`);
+        }
+        return data;
+      }
 
       const DEFAULT_SWITCHES = {
         machineRoom: 'with_room',   // 'with_room' | 'mrl'
@@ -1163,6 +1382,9 @@
       let modalInsSize = 0;
       let pendingPhotoTarget = null; // 'ed-dev' | 'ed-ins' | 'modal-ins'
       let lastFullExportPayload = '';
+      let lastFullExportObject = null;
+      let lastCompactExportObject = null;
+      let lastGeneratedReturnCode = '';
       let lastExportFilename = '';
       let lastTextOnlyPayload = '';
       let editMode = 'new'; // 'new' | 'edit' | 'copy'
@@ -2179,8 +2401,132 @@
         toast(ENABLE_PHOTO_FEATURE ? '已更新安全员与合照' : '已更新安全员');
       });
 
-      // 导入待检任务包（来自电脑端待办页预同步导出）
+      // 导入待检任务（云端 6 位码 / 粘贴压缩文本 / 本地 JSON 文件三合一）
+      function importTaskPayloadObject(parsed) {
+        const rows = Array.isArray(parsed) ? parsed : (Array.isArray(parsed && parsed.records) ? parsed.records : null);
+        if (!rows) throw new Error('数据缺少 records 数组');
+        const isReturnPack = Boolean(parsed && parsed.type === 'field_return_pack');
+
+        if (parsed.flowMeta && typeof parsed.flowMeta === 'object') {
+          if (!store.flowMeta) store.flowMeta = {};
+          Object.keys(parsed.flowMeta).forEach((k) => {
+            const fm = parsed.flowMeta[k] || {};
+            const prev = store.flowMeta[k] || {};
+            store.flowMeta[k] = Object.assign({}, prev, {
+              flowNo: fm.flowNo || prev.flowNo || k,
+              companyName: fm.companyName || prev.companyName || '',
+              contactName: fm.contactName || prev.contactName || '',
+              contactPhone: fm.contactPhone || prev.contactPhone || '',
+              safetyManager: fm.safetyManager || prev.safetyManager || ''
+            });
+          });
+        }
+        if (parsed.unitMeta && typeof parsed.unitMeta === 'object') {
+          Object.keys(parsed.unitMeta).forEach((k) => {
+            const um = parsed.unitMeta[k] || {};
+            const prev = store.unitMeta[k] || {};
+            store.unitMeta[k] = Object.assign({}, prev, {
+              contactName: um.contactName || prev.contactName || '',
+              contactPhone: um.contactPhone || prev.contactPhone || '',
+              safetyManager: um.safetyManager || prev.safetyManager || ''
+            });
+          });
+        }
+
+        let added = 0;
+        let skipped = 0;
+        rows.forEach((item) => {
+          const cp = parseAcceptanceCode(item.declareSeCode || '');
+          const taskId = String(item.declareSeListId || '').trim();
+          const code = cp.declareSeCode;
+          const exists = store.records.some((r) =>
+            (taskId && r.declareSeListId && r.declareSeListId === taskId) ||
+            (code && r.declareSeCode && r.declareSeCode === code)
+          );
+          if (exists) { skipped += 1; return; }
+          store.records.push({
+            id: uid(),
+            declareSeListId: taskId,
+            declareSeCode: code,
+            flowNo: String(item.flowNo || cp.flowNo || ''),
+            taskSeq: String(item.taskSeq || cp.taskSeq || ''),
+            projectName: String(item.projectName || item.companyName || '').trim(),
+            unitLabel: String(item.unitLabel || (cp.taskSeq ? `#${cp.taskSeq}` : '')).trim(),
+            deviceId: code || String(item.deviceId || ''),
+            regCode: String(item.regCode || ''),
+            certNo: String(item.certNo || ''),
+            productNo: String(item.productNo || ''),
+            deviceType: String(item.deviceType || ''),
+            model: String(item.model || ''),
+            paramView: String(item.paramView || ''),
+            floorStart: String(item.floorStart || ''),
+            floorEnd: String(item.floorEnd || ''),
+            missingFloors: String(item.missingFloors || ''),
+            throughDoors: String(item.throughDoors || ''),
+            elevatorAgeYears: item.elevatorAgeYears !== undefined && item.elevatorAgeYears !== null ? String(item.elevatorAgeYears) : '',
+            nodeOverrides: Object.assign({}, DEFAULT_NODE_OVERRIDES, item.nodeOverrides || {}),
+            switches: Object.assign({}, DEFAULT_SWITCHES, item.switches || {}),
+            overrides: Object.assign({}, item.overrides || {}),
+            note: String(item.note || ''),
+            checked: isReturnPack ? (item.checked !== false) : false,
+            savedAt: item.savedAt || ''
+          });
+          added += 1;
+        });
+
+        saveStore();
+        renderMain();
+        return { added, skipped };
+      }
+
       $('#btnImportTasks').addEventListener('click', () => {
+        $('#inpImportCode').value = '';
+        $('#inpImportText').value = '';
+        $('#importTasksModal').classList.remove('hidden');
+      });
+      $('#btnCloseImportTasks').addEventListener('click', () => $('#importTasksModal').classList.add('hidden'));
+      $('#importTasksModal').addEventListener('click', (e) => {
+        if (e.target === $('#importTasksModal')) $('#importTasksModal').classList.add('hidden');
+      });
+
+      const doPullTasksCloud = async () => {
+        const code = normalizeSyncCode($('#inpImportCode').value);
+        if (!/^\d{4,8}$/.test(code)) {
+          toast('请输入电脑端生成的 6 位数字码');
+          return;
+        }
+        const btn = $('#btnPullTasksCloud');
+        btn.disabled = true;
+        btn.textContent = '拉取中';
+        try {
+          const res = await pullSyncCloud(code);
+          const { added, skipped } = importTaskPayloadObject(res.payload);
+          $('#importTasksModal').classList.add('hidden');
+          toast(`已拉取 ${added} 台任务${skipped ? `（跳过已存在 ${skipped} 台）` : ''}`);
+        } catch (err) {
+          toast(`拉取失败：${err.message || err}`);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '☁ 拉取';
+        }
+      };
+      $('#btnPullTasksCloud').addEventListener('click', doPullTasksCloud);
+      $('#inpImportCode').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') doPullTasksCloud();
+      });
+
+      $('#btnParseImportText').addEventListener('click', async () => {
+        try {
+          const parsed = await decodeTransferText($('#inpImportText').value);
+          const { added, skipped } = importTaskPayloadObject(parsed);
+          $('#importTasksModal').classList.add('hidden');
+          toast(`已导入 ${added} 台任务${skipped ? `（跳过已存在 ${skipped} 台）` : ''}`);
+        } catch (err) {
+          toast(`解析失败：${err.message || err}`);
+        }
+      });
+
+      $('#btnPickImportFile').addEventListener('click', () => {
         $('#fileImportTasks').value = '';
         $('#fileImportTasks').click();
       });
@@ -2191,76 +2537,8 @@
         reader.onload = () => {
           try {
             const parsed = JSON.parse(reader.result);
-            const rows = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.records) ? parsed.records : null);
-            if (!rows) throw new Error('文件缺少 records 数组');
-
-            if (parsed.flowMeta && typeof parsed.flowMeta === 'object') {
-              if (!store.flowMeta) store.flowMeta = {};
-              Object.keys(parsed.flowMeta).forEach((k) => {
-                const fm = parsed.flowMeta[k] || {};
-                const prev = store.flowMeta[k] || {};
-                store.flowMeta[k] = Object.assign({}, prev, {
-                  flowNo: fm.flowNo || prev.flowNo || k,
-                  companyName: fm.companyName || prev.companyName || '',
-                  contactName: fm.contactName || prev.contactName || '',
-                  contactPhone: fm.contactPhone || prev.contactPhone || '',
-                  safetyManager: prev.safetyManager || ''
-                });
-              });
-            }
-            if (parsed.unitMeta && typeof parsed.unitMeta === 'object') {
-              Object.keys(parsed.unitMeta).forEach((k) => {
-                const um = parsed.unitMeta[k] || {};
-                const prev = store.unitMeta[k] || {};
-                store.unitMeta[k] = Object.assign({}, prev, {
-                  contactName: um.contactName || prev.contactName || '',
-                  contactPhone: um.contactPhone || prev.contactPhone || '',
-                  safetyManager: prev.safetyManager || ''
-                });
-              });
-            }
-
-            let added = 0;
-            let skipped = 0;
-            rows.forEach((item) => {
-              const cp = parseAcceptanceCode(item.declareSeCode || '');
-              const taskId = String(item.declareSeListId || '').trim();
-              const code = cp.declareSeCode;
-              const exists = store.records.some((r) =>
-                (taskId && r.declareSeListId && r.declareSeListId === taskId) ||
-                (code && r.declareSeCode && r.declareSeCode === code)
-              );
-              if (exists) { skipped += 1; return; }
-              store.records.push({
-                id: uid(),
-                declareSeListId: taskId,
-                declareSeCode: code,
-                flowNo: String(item.flowNo || cp.flowNo || ''),
-                taskSeq: String(item.taskSeq || cp.taskSeq || ''),
-                projectName: String(item.projectName || item.companyName || '').trim(),
-                unitLabel: String(item.unitLabel || (cp.taskSeq ? `#${cp.taskSeq}` : '')).trim(),
-                deviceId: code || String(item.deviceId || ''),
-                regCode: String(item.regCode || ''),
-                certNo: String(item.certNo || ''),
-                productNo: String(item.productNo || ''),
-                deviceType: String(item.deviceType || ''),
-                model: String(item.model || ''),
-                paramView: String(item.paramView || ''),
-                floorStart: '',
-                floorEnd: '',
-                missingFloors: '',
-                throughDoors: '',
-                switches: Object.assign({}, DEFAULT_SWITCHES, item.switches || {}),
-                overrides: Object.assign({}, item.overrides || {}),
-                note: String(item.note || ''),
-                checked: false,
-                savedAt: ''
-              });
-              added += 1;
-            });
-
-            saveStore();
-            renderMain();
+            const { added, skipped } = importTaskPayloadObject(parsed);
+            $('#importTasksModal').classList.add('hidden');
             toast(`已导入 ${added} 台待检任务${skipped ? `（跳过已存在 ${skipped} 台）` : ''}`);
           } catch (err) {
             toast(`导入失败：${err.message || err}`);
@@ -2395,7 +2673,7 @@
           return copy;
         });
 
-        lastFullExportPayload = JSON.stringify({
+        lastFullExportObject = {
           schemaVersion: 3,
           type: 'field_return_pack',
           standard: 'TSG T7001-2023',
@@ -2405,9 +2683,9 @@
           flowMeta: flowMetaExport,
           unitMeta: unitMetaExport,
           records: recordsWithPhotos
-        });
+        };
 
-        lastTextOnlyPayload = JSON.stringify({
+        lastCompactExportObject = {
           schemaVersion: 3,
           type: 'field_return_pack',
           standard: 'TSG T7001-2023',
@@ -2417,9 +2695,13 @@
           flowMeta: flowMetaTextOnly,
           unitMeta: unitMetaTextOnly,
           records: checkedRecords
-        }, null, 2);
+        };
 
-        triggerDownloadJson(lastFullExportPayload, lastExportFilename);
+        lastFullExportPayload = JSON.stringify(lastFullExportObject);
+        lastTextOnlyPayload = JSON.stringify(lastCompactExportObject, null, 2);
+        lastGeneratedReturnCode = '';
+        $('#exportCodeBox').classList.add('hidden');
+        $('#inpSyncServerUrl').value = getSyncUrl();
 
         const totalBytes = new Blob([lastFullExportPayload]).size;
         const skipTxt = uncheckedCount > 0 ? `（跳过 ${uncheckedCount} 台未核对）` : '';
@@ -2427,25 +2709,68 @@
         $('#exportSummary').textContent = `已打包 ${checkedRecords.length} 台已核对记录${skipTxt}${photoPart} · 共 ${formatBytes(totalBytes)}`;
         $('#exportTextarea').value = lastTextOnlyPayload;
         $('#exportModal').classList.remove('hidden');
-        toast(`已导出 ${checkedRecords.length} 台已核对记录${skipTxt}`);
+      });
+
+      $('#btnPushReturnCloud').addEventListener('click', async () => {
+        if (!lastFullExportObject) return;
+        const btn = $('#btnPushReturnCloud');
+        btn.disabled = true;
+        btn.textContent = '上传中...';
+        try {
+          const res = await pushSyncCloud('return', lastFullExportObject);
+          lastGeneratedReturnCode = String(res.code || '');
+          $('#exportCodeVal').textContent = formatSyncCode(lastGeneratedReturnCode);
+          $('#exportCodeBox').classList.remove('hidden');
+          toast(`已生成回传码：${formatSyncCode(lastGeneratedReturnCode)}`);
+        } catch (err) {
+          toast(`云端上传失败：${err.message || err}`);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '☁ 生成 6 位回传码（推荐）';
+        }
+      });
+
+      $('#btnCopyReturnCode').addEventListener('click', async () => {
+        if (!lastGeneratedReturnCode) return;
+        try {
+          await copyTextReliable(lastGeneratedReturnCode);
+          toast(`已复制回传码：${lastGeneratedReturnCode}`);
+        } catch (err) {
+          toast(err.message || '复制失败');
+        }
+      });
+
+      $('#btnCopyCompactExport').addEventListener('click', async () => {
+        if (!lastCompactExportObject) return;
+        try {
+          const encoded = await encodeCompactText(lastCompactExportObject, `电梯回传${lastCompactExportObject.count}台`);
+          await copyTextReliable(encoded.text);
+          toast(`已复制压缩文本（${formatBytes(encoded.rawBytes)} → ${formatBytes(encoded.encodedBytes)}），发微信粘贴给电脑即可`);
+        } catch (err) {
+          toast(err.message || '复制失败');
+        }
+      });
+
+      $('#btnSaveSyncServerUrl').addEventListener('click', () => {
+        const saved = saveSyncUrl($('#inpSyncServerUrl').value);
+        $('#inpSyncServerUrl').value = saved;
+        toast(`已保存中转地址：${saved}`);
       });
 
       $('#btnDownloadAgain').addEventListener('click', () => {
         if (lastFullExportPayload) {
           triggerDownloadJson(lastFullExportPayload, lastExportFilename || 'elevator_checklist.json');
-          toast('已触发下载含照片 JSON');
+          toast('已触发下载 JSON 文件');
         }
       });
 
       $('#btnCopyExport').addEventListener('click', async () => {
         const text = $('#exportTextarea').value;
         try {
-          await navigator.clipboard.writeText(text);
-          toast('已复制纯文本 JSON（不含照片）');
-        } catch {
-          $('#exportTextarea').select();
-          document.execCommand('copy');
-          toast('已复制纯文本 JSON（不含照片）');
+          await copyTextReliable(text);
+          toast('已复制纯文本 JSON');
+        } catch (err) {
+          toast(err.message || '复制失败');
         }
       });
 

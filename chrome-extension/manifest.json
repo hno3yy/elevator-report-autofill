@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "泰安特检-电梯定检原始记录自动填充",
-  "version": "2.6.3",
+  "version": "2.7.0",
   "description": "依据 TSG T7001-2023 用于泰安特检智慧云平台的待办预同步、按受理编号 100% 精准匹配自动填表及现场照片一键上传工具。",
   "permissions": ["storage", "unlimitedStorage"],
   "host_permissions": [
-    "http://222.174.5.98:54321/*"
+    "http://222.174.5.98:54321/*",
+    "https://sync.yyzhao.cn/*"
   ],
   "icons": {
     "16": "icons/icon16.png",
@@ -24,6 +25,7 @@
       "js": [
         "xls_builder.js",
         "rules.js",
+        "sync_client.js",
         "content.js"
       ]
     },
@@ -65,6 +67,7 @@
       "run_at": "document_idle",
       "js": [
         "rules.js",
+        "sync_client.js",
         "mytask_helper.js"
       ]
     },
