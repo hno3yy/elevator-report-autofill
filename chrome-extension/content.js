@@ -1144,24 +1144,20 @@
         loadFixed = `${curLoad}→${cleanLoad}`;
       }
 
-      // 无此项自动补 "-"（附表三全空时补 "-"，附表五需要说明的问题为空时补 "-"）
+      // 附表三与附表五 [需要说明的问题] 统一设为 "-"（需说明时由用户手动填写）
       let app3Filled = 0;
       let extraDashNotes = [];
       if (state.defaults.fillDashForEmpty !== false) {
-        if (!getMetaValue('需要说明的问题')) {
-          setMetaValue('需要说明的问题', '-');
-          extraDashNotes.push('需要说明的问题');
+        if (setMetaValue('需要说明的问题', '-') > 0) {
+          extraDashNotes.push('需要说明的问题统一"-"');
         }
         const app3Inputs = Array.from(document.querySelectorAll('input[class*="_ec_value"], input[id*="_ec_up"], input[id*="_ec_down"]'));
-        const allApp3Empty = app3Inputs.length > 0 && app3Inputs.every((el) => !String(el.value || '').trim());
-        if (allApp3Empty) {
-          app3Inputs.forEach((el) => {
-            el.value = '-';
-            el.classList.remove('cellRequiredDataBg');
-            dispatchFormEvents(el);
-            app3Filled += 1;
-          });
-        }
+        app3Inputs.forEach((el) => {
+          el.value = '-';
+          el.classList.remove('cellRequiredDataBg');
+          dispatchFormEvents(el);
+          app3Filled += 1;
+        });
       }
       if (state.defaults.forceRemarkDash) {
         setMetaValue('备注', '-');
@@ -1200,7 +1196,7 @@
       if (regFilled) lines.push(`注册代码：已自动同步（${regFilled}）`);
       if (devCodeFilled) lines.push(`设备代码：已同步注册代码`);
       if (loadFixed) lines.push(`额定载重量：已清理重复单位 ${loadFixed}`);
-      if (app3Filled > 0) lines.push(`附表三：已补 "-" ${app3Filled} 格`);
+      if (app3Filled > 0) lines.push(`附表三：已统一填 "-" ${app3Filled} 格`);
       if (extraDashNotes.length > 0) lines.push(`附表五/备注：${extraDashNotes.join('、')}`);
       if (companyRes.filled.length > 0) {
         lines.push(`单位/维保填充：${companyRes.filled.join('、')}`);
@@ -1260,7 +1256,7 @@
     <div class="ta-panel">
       <div class="ta-header">
         <div>
-          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.6.2</span></div>
+          <div class="ta-title">电梯定检自动填充 <span class="ta-subtitle">v2.6.3</span></div>
           <div class="ta-subtitle" id="ta-hdr-device">读取设备信息中...</div>
         </div>
         <button type="button" class="ta-icon-btn" id="ta-collapse-btn">收起</button>
@@ -1513,7 +1509,7 @@
             <label class="ta-toggle"><input type="checkbox" id="ta-opt-sync-dates"><span class="ta-slider"></span></label>
           </div>
           <div class="ta-switch-item">
-            <label for="ta-opt-dash-empty">附表三全空与需要说明问题自动补 "-"</label>
+            <label for="ta-opt-dash-empty">附表三与需要说明问题统一填 "-"</label>
             <label class="ta-toggle"><input type="checkbox" id="ta-opt-dash-empty"><span class="ta-slider"></span></label>
           </div>
           <div class="ta-switch-item">
